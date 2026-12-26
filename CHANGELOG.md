@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Web version (in progress, `web/`):** plays in the browser with nothing to install. So far: Night Harbor, eight redrawn cars in six colours, 1–4 players on one screen, controllers, touch. Try it with `python3 -m http.server 8476 -d web`.
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

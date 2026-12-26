@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cars - curious-for-speed</title>
+<style>body{margin:0;font:15px system-ui;background:#dcd6ea;color:#4a3f66}canvas{position:fixed;inset:0;width:100%;height:100%}p{position:fixed;left:16px;bottom:0}</style>
+<canvas id="c"></canvas><p>Edit cars.js, then reload. Drag to turn. ?one=jeep shows a single car, ?back starts from behind.</p>
+<script type="module">
+import * as T from './vendor/three.module.js';
+import { lights } from './kit.js';
+import { car, SHAPES, PLAIN } from './cars.js';
+const q = new URLSearchParams(location.search), only = SHAPES.findIndex((s) => s.name === q.get('one'));
+const list = only >= 0 ? [car(only, 0)] : [...SHAPES.map((_, i) => car(i, i % 6)), ...[2, 4, 3].map((i, k) => car(i, PLAIN[k])), car(0, null)];
+const r = new T.WebGLRenderer({ canvas: c, antialias: true }), scene = new T.Scene(), cam = new T.PerspectiveCamera(22, 1, 1, 200);
+scene.background = new T.Color('#dcd6ea'); lights(scene);
+const cols = Math.min(4, list.length), rows = Math.ceil(list.length / cols);
+list.forEach((m, i) => { m.position.set((i % cols - (cols - 1) / 2) * 5.6, ((rows - 1) / 2 - Math.floor(i / cols)) * 3.5 - .8, 0); scene.add(m); });
+let turn = q.has('back') ? 0 : Math.PI, drag = null;
+onpointerdown = (e) => drag = e.clientX; onpointerup = () => drag = null; onpointermove = (e) => { if (drag !== null) { turn += (e.clientX - drag) / 100; drag = e.clientX; } };
+r.setAnimationLoop((t) => {
+  r.setSize(innerWidth, innerHeight, false);
+  cam.aspect = innerWidth / innerHeight; cam.position.set(0, 9, Math.max(rows * 9.6, cols * 14.4 / cam.aspect)); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
+  for (const m of list) { m.rotation.y = turn + .6 + Math.sin(t / 2500) * .35; m.userData.axles.forEach((a) => a.rotation.x = -t / 400); }
+  r.render(scene, cam);
+});
+</script>
+</html>

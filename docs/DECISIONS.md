@@ -41,3 +41,14 @@ Format: reading taken — reason — how to change.
 - **Colours are free, shapes unlock.** After the shapes, each player's sides pick one of 6 liveries (blue and purple are no longer rivals-only). Instead of baking 8×6 = 48 GLBs (~37 MB), each shape is baked once in livery 0 and `Game.car()` swaps exact vertex colours (paint ramp, web ramp, their outline colours). `tools/cars.py` asserts that those colours are unique on the car, and the self-test asserts that a recolour actually changes the mesh, which catches an importer that starts converting colours.
 - **Not saved:** players 2–4's picks live for the session only. Player 1's vehicle and colour are saved.
 - **Unlocks with friends (user):** with 3–4 players every vehicle is open in the garage for that session, and the saved progress is untouched. Choosing 2 players raises the saved unlock count to at least 2, for good, and each win then reveals the next vehicle as usual.
+
+## Web version, first slice (2026-12-26, branch `web`)
+User: "rewrite rail-shooter and curious for speed to be web-based. but actually, challenge my choice of toolstack". Why three.js: see `docs/WEB.md` in rail-shooter; the same reasons hold here (cars as code, no build step, bots in plain Node).
+- **Slice first:** one track (Night Harbor) and all eight cars, then stop for a verdict on the look. The other tracks wait. *Change:* copy `tracks/track_N.json` to `web/tracks/`, then teach `web/track.js` that place's scenery and add a track picker.
+- **Rules are ported, not redesigned:** same speeds, nitro, rubber band, horn, gates, podium. The good bot takes 147 s here and 143 s in Godot, with 10 bumps in both. *Change:* constants at the top of `web/race.js`.
+- **The garage is one screen:** each player has a turntable; sides change the car, up/down the colour, Enter or play starts. Godot had two steps (car grid, then colours). Kept: locked cars are black and shake, two players open a second car, three or four open them all. *Change:* `cycle()` and `go()` in `web/main.js`.
+- **Controllers:** first pad is player 1, second is player 2. A pad joins by pressing any button in the garage. Odd pads are taught once per model in the grown-up menu. *Change:* `readPad()` in `web/main.js`.
+- **Holding R for 1 s restarts** (a tap would be hit by mashing). *Change:* `watchHold()`.
+- **Webs are drawn by the shader**, not modelled, so they stay sharp up close. *Change:* `paintFor()` in `web/cars.js`; look at `web/gallery.html`.
+- **Songs stream** through an audio element instead of loading fully: 14 MB for three of them.
+- **Check everything:** `web/test.sh`.
