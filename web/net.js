@@ -53,17 +53,18 @@ export function host({ code, token, onGuest, onState, onTaken }) {
   return { close() { b.close(); for (const l of [...links]) l.close(); } };
 }
 /** Keeps trying until stop(): a phone that slept comes back by itself. */
-export function join(code, { onOpen, onLost }) {
-  let link, b, over = false;
+export function join(code, { onOpen, onLost, onNobody }) {
+  let link, b, found, over = false;
   (function attempt() {
     if (over) return;
+    found = false;
     b = broker(PREFIX + newId(), newId(), (m) => {
-      if (m.type === 'ANSWER') link?.pc.setRemoteDescription(m.payload.sdp).catch(() => link.close());
-      else if (m.type === 'EXPIRE') link?.close(); // nobody there yet
+      if (m.type === 'ANSWER') { found = true; link?.pc.setRemoteDescription(m.payload.sdp).catch(() => link.close()); }
+      else if (m.type === 'EXPIRE') { link?.close(); onNobody(); } // nobody is sharing that code (yet)
     }, async (ok) => {
       if (!ok || link) return;
       link = new Link((l) => { b.close(); onOpen(l); });
-      link.onClose = () => { b.close(); link = null; onLost(); setTimeout(attempt, 1500); };
+      link.onClose = () => { const blocked = found && !link.isOpen; b.close(); link = null; onLost(blocked); setTimeout(attempt, 1500); };
       try { b.mail('OFFER', PREFIX + code, await link.hello()); } catch { link?.close(); }
     });
   })();

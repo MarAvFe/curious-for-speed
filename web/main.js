@@ -360,7 +360,7 @@ function follow(link) { // guest: what the host tells us
     else if (m.t === 'full') linkSays('full');
   };
 }
-const linkSays = (state) => { $('link').className = state; $('link').textContent = { on: '', full: spanish ? 'Ya hay 4 jugadores' : 'Already 4 players', off: spanish ? 'Conectando…' : 'Connecting…' }[state]; };
+const linkSays = (state) => { $('link').className = state; $('link').textContent = { on: '', full: spanish ? 'Ya hay 4 jugadores' : 'Already 4 players', blocked: spanish ? 'Encontré el juego, pero este navegador no logra llegar a él. Use el mismo Wi-Fi, apague la VPN o pruebe con Chrome.' : 'Found the game, but this browser cannot reach it. Use the same Wi-Fi, turn off any VPN, or try Chrome.', none: `${spanish ? 'Nadie comparte el código' : 'Nobody is sharing the code'} ${LAN}`, off: spanish ? 'Conectando…' : 'Connecting…' }[state]; };
 const isLocalhost = /^(localhost|127\.|\[::1\])/.test(location.hostname);
 function share(on) {
   if (!on) { host?.close(); host = null; sessionStorage.removeItem('lan'); showLan(); return; }
@@ -544,7 +544,7 @@ addEventListener('blur', () => { letGo(); if (!guest && !guests.length) pause();
 document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); if (!guest) pause(); } sound.sleep(document.hidden); });
 
 sound.setVolume(save.music, save.sfx);
-if (guest) { document.body.classList.add('guest'); linkSays('off'); net.join(LAN, { onOpen: follow, onLost: () => { guest.link = null; linkSays('off'); } }); }
+if (guest) { document.body.classList.add('guest'); linkSays('off'); net.join(LAN, { onOpen: follow, onLost: (blocked) => { guest.link = null; if (blocked) linkSays('blocked'); else if ($('link').className !== 'none') linkSays('off'); }, onNobody: () => linkSays('none') }); }
 leave();
 if (!guest && sessionStorage.lan) share(true);
 requestAnimationFrame(frame);

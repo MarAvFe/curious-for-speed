@@ -50,6 +50,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .elsewhere .shape, .elsewhere .key { display: none; } .slot.elsewhere .paint { pointer-events: none; }
 .guest #count { display: none; }
 #link { position: fixed; top: 20px; left: 16px; right: 90px; color: #fff; font-weight: 600; font-size: 22px; pointer-events: none; }
+#link:is(.blocked, .none) { font-size: 17px; }
 #link.off { animation: wait 1.6s infinite alternate; } @keyframes wait { to { opacity: .4; } }
 
 /* one overlay per view */
