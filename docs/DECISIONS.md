@@ -64,3 +64,9 @@ User: "can we add lan multiplayer?" with the first player showing an address, th
 - **Every screen shows the whole lobby** (user). On a joined screen your own car stands in front with its buttons and the others in a row behind; four sets of buttons do not fit on a phone. *Change:* `resize()` in `web/main.js`.
 - **Any screen can start, pause and go on.** A phone that sleeps or drops out: its car drives itself, and it gets the same seat back when it returns.
 - **Phones: hold the left or right half to steer, nitro is one big middle button that is also the tank.** A tap is a 1.5 s burst, so the thumb can go back to steering. This replaces dragging. *Change:* `burst` in `buildHuds()`, `web/main.js`.
+
+## All four tracks (2026-12-26, branch `web`)
+User: "build more tracks", then "you can get creative with the tracks".
+- **Same roads, new places:** the layouts are the Godot ones, so length, bends and gates stay proven. The freedom went into what stands around them: a rock arch and balloons, light rings and flying cars, snowfall, cable cars and cabins. None of it can be hit. *Change:* one block per place in `web/places.js`.
+- **Land follows the road** in Red Canyon and Frost Pass: its height comes from the nearest road, always a little lower, so no hill can cover the track. *Change:* `hills` per place, `land()` in `web/track.js`.
+- **Pick a track by its picture**, on any screen; the last one is remembered. Keys 1–4, a tap, or player 1's spare controller buttons (left shoulder goes back). In the garage those buttons used to honk; they still do in a race. All four are open from the start, as in Godot. *Change:* `pickTrack()` in `web/main.js`; pictures in `web/img`.

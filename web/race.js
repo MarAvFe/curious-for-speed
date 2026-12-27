@@ -393,6 +393,7 @@ export class Race {
     this.bitMesh.instanceMatrix.needsUpdate = true;
   }
   moveBirds() {
+    for (const o of this.alive) o.userData.tick(this.t);
     for (const b of this.birds) {
       const a = this.t * 0.4 + b.phase, y = Math.sin(a * 2) * 1.5, at = (k) => new T.Vector3(b.c.x + Math.cos(k) * b.r, b.c.y + y, b.c.z + Math.sin(k) * b.r), f = Math.sin(this.t * 9 + b.phase) * 0.45;
       b.node.position.copy(at(a)); b.node.lookAt(at(a + 0.2));

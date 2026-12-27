@@ -104,7 +104,7 @@ function build(i) {
   return made;
 }
 function wheelParts(r, w, at, turnY, side = 1) { // the bolts are off-centre dots so you can see it spin
-  const wheel = turn([[0, -w / 2], [r * 0.8, -w / 2], [r, -w * 0.3], [r, w * 0.3], [r * 0.8, w / 2], [0, w / 2]], 24), rot = [turnY ? 90 : 0, 0, 90];
+  const wheel = turn([[0, -w / 2], [r * 0.8, -w / 2], [r, -w * 0.3], [r, w * 0.3], [r * 0.8, w / 2], [0, w / 2]], 24), rot = turnY ? [90, 0, 0] : [0, 0, 90];
   const out = (k) => (turnY ? [at[0], at[1], at[2] + k] : [at[0] + side * k, at[1], at[2]]);
   return [part(TYRE, wheel, { at, rot }), part(RIM, new T.CylinderGeometry(r * 0.6, r * 0.6, 0.04, 20), { at: out(w / 2), rot, rim: false }),
     ...[0, 1, 2, 3, 4].map((k) => { const a = k * 1.2566, p = out(w / 2 + 0.02), c = Math.cos(a) * r * 0.36, s = Math.sin(a) * r * 0.36;

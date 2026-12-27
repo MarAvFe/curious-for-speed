@@ -1,5 +1,5 @@
 // Opens the real page in headless Chrome: garage, buttons, keys, touch, split screen, finish and controllers work, saving works.
-// Usage: node web/test/browser.mjs garage|drive|friends|finish|pad|lan|rejoin [screenshot folder]   (test.sh runs all parts at once; CHROME=/path if not found)
+// Usage: node web/test/browser.mjs garage|drive|tracks|friends|finish|pad|lan|rejoin [screenshot folder]   (test.sh runs all parts at once; CHROME=/path if not found)
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { extname, join, normalize } from 'node:path';
 const root = new URL('..', import.meta.url).pathname, [part, shots] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? globSync(join(homedir(), '.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell')).sort().at(-1);
 if (!chrome) { console.log('BROWSER FAIL no Chrome found; set CHROME'); process.exit(1); }
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mp3': 'audio/mpeg' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg' };
 const server = createServer((q, a) => {
   const path = normalize(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html');
   try { const b = readFileSync(join(root, path)); a.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'text/plain' }).end(b); } catch { a.writeHead(404).end(); }
@@ -72,6 +72,10 @@ if (part === 'garage') {
   check('arrows work too when alone, and S changes the colour', await js('game.picks[0].shape + "," + game.picks[0].livery') === '0,1');
   await press('.paint:nth-of-type(3)');
   check('tapping a colour picks it, and only that one is marked', await js('game.save.livery') === 2 && await js('[...document.querySelectorAll(".paint")].map((b) => b.ariaPressed === "true" ? 1 : 0).join("")') === '001000');
+  await key('Digit3');
+  check('3 picks the third track', await js('game.save.track') === 3);
+  await press('#tracks button:nth-child(2)');
+  check('tapping a picture picks that track, and only it is marked', await js('game.save.track + [...document.querySelectorAll("#tracks button")].map((b) => b.ariaPressed === "true" ? 1 : 0).join("")') === '20100');
   await press('#count button:nth-child(2)'); await sleep(200);
   check('two players open a second car', await js('game.save.won') === 2 && await js('document.querySelectorAll(".slot").length') === 2);
   await key('ArrowRight');
@@ -123,6 +127,20 @@ if (part === 'drive') {
   check('start again goes back to the lights', await js('game.race.players[0].d') < 0);
   await js('game.pause()'); await press('#home');
   check('home goes back to the garage', await until('!game.race'));
+}
+
+if (part === 'tracks') {
+  await open();
+  const songs = new Set();
+  for (const [n, spots] of [[2, [250, 1500]], [3, [120, 500]], [4, [215, 1130]]]) {
+    await js(`game.pickTrack(${n})`); await race();
+    check(`track ${n} has its own things that move`, await js('game.race.alive.length') > 0 && await js('game.race.track.data.name') === ['', '', 'Red Canyon', 'Neon Downtown', 'Frost Pass'][n]);
+    for (const s of spots) { await skipTo(s); await until(`game.race.players[0].d > ${s} + 3`); await shot(`track-${n}-${s}`); }
+    songs.add(await js('game.race.track.data.music'));
+    check(`track ${n} draws`, await js('+game.drawn().match(/[0-9]+k/)[0].slice(0, -1)') > 20, await js('game.drawn()'));
+    await js('game.pause()'); await press('#home'); await until('!game.race'); await ready();
+  }
+  check('each track has its own song', songs.size === 3);
 }
 
 if (part === 'friends') {
@@ -182,6 +200,8 @@ if (part === 'pad') { // a fake PS2 adapter: d-pad is one axis resting at 1.28, 
   await js(`fakes.push({ index: 1, id: 'normal', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) })`); await frames();
   await b(0, 1);
   check('a second controller joins by pressing a button', await js('game.players') === 2 && !await js('!!game.race'));
+  const was = await js('game.track'); await b(5);
+  check('a spare button turns to the next track', await js('game.track') === was % 4 + 1);
   await b(0, 1);
   check('and can start the race', await until('!!game.race')); await ready();
   await skipTo(60);
@@ -245,11 +265,14 @@ if (part === 'lan' || part === 'rejoin') { // two screens: this tab hosts, a sec
   await shot2('lan-phone-garage');
   await js2('document.querySelectorAll(".paint")[4].click(); document.querySelector(".shape.right").click(); 0');
   check('its choices show on the first screen', await until('game.picks[1].livery === 4 && game.picks[1].shape === 2')); await shot('lan-garage');
+  await js2('document.querySelector("#tracks button:nth-child(4)").click(); 0');
+  check('either screen picks the track, both show it', await until('game.track === 4') && await until2('game.track === 4'));
   await js2('document.getElementById("go").click()'); await sleep(400);
   check('a locked car does not start there either', !await js('!!game.race'));
   await js2('document.querySelector(".shape.left").click(); 0'); await until('game.picks[1].shape === 1');
   await js2('document.getElementById("go").click()');
   check('either screen can start, each with its own full view', await until('!!game.race && game.race.views.length === 1 && game.race.views[0].r.who === 0') && await until2('!!game.race && game.race.views.length === 1 && game.race.views[0].r.who === 1'));
+  check('both race on the chosen track', await js('game.race.track.data.name') === 'Frost Pass' && await js2('game.race.track.data.name') === 'Frost Pass');
   check('both leave the lights together', await until('game.race.state === "race"', 40000) && await until2('game.race.state === "race"'));
   await until('game.race.players[1].d > 20', 30000);
   await touch2('touchStart', shots ? [600, 150] : [320, 80]);

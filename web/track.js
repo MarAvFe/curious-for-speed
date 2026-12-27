@@ -1,10 +1,11 @@
 // Turns one track file into a place: road, walls, ground, city, moving gates.
 // Track coordinates everywhere: s = metres along the centre line (a loop), x = metres to the right of it.
 import * as T from './vendor/three.module.js';
-import { toon, glow, steps, geometries, model, part, ball, turn, plate, lights, joint, tube } from './kit.js';
+import { steps, geometries, model, part, ball, plate, lights, joint, tube } from './kit.js';
 import { LIVERIES } from './cars.js';
+import { PLACES } from './places.js';
 
-const UP = new T.Vector3(0, 1, 0), GROUND = -2.4;
+export const UP = new T.Vector3(0, 1, 0), GROUND = -2.4;
 export const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 export const lerp = (a, b, k) => a + (b - a) * k;
 export const mod = (a, n) => ((a % n) + n) % n;
@@ -14,8 +15,9 @@ export function random(seed) { // same seed, same city
 
 export class Track { // samples every ds metres: [x, y, z, curvature (+ = turning right)]
   constructor(data) {
-    Object.assign(this, { data, a: data.samples, ds: data.ds, half: data.width, curb: data.curb, n: data.samples.length });
+    Object.assign(this, { data, place: PLACES[data.name], a: data.samples, ds: data.ds, half: data.width, curb: data.curb, n: data.samples.length });
     this.length = this.n * this.ds;
+    this.gates = [...data.gates, ...data.slides];
     this.limit = this.half + this.curb - 1.1; // how far out a car's centre can go
   }
   at(k, s) { const f = mod(s, this.length) / this.ds, i = Math.floor(f) % this.n; return lerp(this.a[i][k], this.a[(i + 1) % this.n][k], f - Math.floor(f)); }
@@ -26,16 +28,32 @@ export class Track { // samples every ds metres: [x, y, z, curvature (+ = turnin
   world(s, x, y = 0) { return this.point(s).addScaledVector(this.right(s), x).addScaledVector(UP, y); }
   /** How far a is ahead of b, the short way round. */
   ahead(a, b) { return mod(a - b + this.length / 2, this.length) - this.length / 2; }
+  /** Height of the land at a spot on the map. Hilly places follow the road's own climbs, and always stay under it. */
+  land(x, z) {
+    if (!this.place.hills) return GROUND;
+    let sum = 0, all = 0, near = Infinity;
+    for (let i = 0; i < this.n; i += 4) { const q = this.a[i], d = (q[0] - x) ** 2 + (q[2] - z) ** 2, w = 1 / (d + 60) ** 2; sum += q[1] * w; all += w; near = Math.min(near, d); }
+    const far = clamp((Math.sqrt(near) - 50) / 160, 0, 1), y = sum / all - 4 + far * this.place.hills * (Math.sin(x * 0.013 + Math.sin(z * 0.009) * 2) + Math.sin(z * 0.017 + 1));
+    return this.place.dip ? this.place.dip(x, z, y) : y;
+  }
+  /** Height of what you see beside the road: the bank, or the land where that is higher. */
+  beside(s, x) {
+    const p = this.world(s, x), off = Math.abs(x) - this.half - this.curb, y = this.at(1, s);
+    if (!this.place.hills) return Math.min(y, 0) - 0.4;
+    return Math.max(this.land(p.x, p.z), y - (off < 12 ? 0.1 + off * 0.12 : off < 26 ? 1.5 + (off - 12) * 0.2 : 99)) - 0.35;
+  }
+  /** Is this bit of road a bridge? */
+  bridge(i) { return this.place.bridge(this.a[mod(i, this.n)]); }
   /** Distance from a spot on the map to the nearest bit of road. */
   clear(p) { let d = Infinity; for (const q of this.a) d = Math.min(d, (q[0] - p.x) ** 2 + (q[2] - p.z) ** 2); return Math.sqrt(d); }
 }
 
 // ---------- ribbons along the road ----------
-function ribbon(tr, rows, from, to, mat) { // rows = [[x, y], ...] from left to right; u = metres across, v = metres along
+export function ribbon(tr, rows, from, to, mat) { // rows = [[x, y], ...] from left to right; u = metres across, v = metres along
   const pos = [], uv = [], idx = [], w = rows.length;
   for (let i = from; i <= to; i++) {
     const s = i * tr.ds, p = tr.point(s), r = tr.right(s);
-    for (const [x, y] of rows) { pos.push(p.x + r.x * x, y <= GROUND ? y : p.y + y, p.z + r.z * x); uv.push(x, s); }
+    for (const [x, y] of rows) { pos.push(p.x + r.x * x, y === GROUND ? y : p.y + y, p.z + r.z * x); uv.push(x, s); }
   }
   for (let i = 0; i < to - from; i++) for (let j = 0; j < w - 1; j++) { const a = i * w + j, b = a + 1, c = a + w, d = c + 1; idx.push(a, b, c, b, d, c); }
   const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pos, 3)).setAttribute('uv', new T.Float32BufferAttribute(uv, 2)).setIndex(idx);
@@ -43,11 +61,11 @@ function ribbon(tr, rows, from, to, mat) { // rows = [[x, y], ...] from left to 
   return new T.Mesh(g, mat);
 }
 /** A toon material whose colour is worked out per pixel from (across, along), so lines stay crisp. */
-function painted(colours, code, extra = {}) {
+export function painted(colours, code, extra = {}) {
   const m = new T.MeshToonMaterial({ gradientMap: steps, ...extra });
   m.onBeforeCompile = (k) => {
     for (const [n, c] of Object.entries(colours)) k.uniforms[n] = { value: typeof c === 'number' ? c : new T.Color(c) };
-    k.vertexShader = 'varying vec2 vWhere; varying vec3 vAt;\n' + k.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWhere = uv; vAt = (modelMatrix * vec4(position, 1.)).xyz;');
+    k.vertexShader = 'varying vec2 vWhere; varying vec3 vAt;\n' + k.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWhere = uv; vec4 spot = vec4(position, 1.);\n#ifdef USE_INSTANCING\n spot = instanceMatrix * spot;\n#endif\n vAt = (modelMatrix * spot).xyz;');
     k.fragmentShader = `varying vec2 vWhere; varying vec3 vAt; uniform vec3 ${Object.keys(colours).filter((n) => typeof colours[n] !== 'number').join(', ')};
       ${Object.keys(colours).filter((n) => typeof colours[n] === 'number').map((n) => `uniform float ${n};`).join('')}
       float band(float v, float mid, float half_) { float a = max(fwidth(v), .0005); return smoothstep(half_ + a, half_ - a, abs(v - mid)); }\n`
@@ -68,47 +86,51 @@ function road(tr, p) {
     float line = min(s, len - s);
     if (line < 2.4 && ax < w) c = mod(floor(x / 1.2) + floor((s > len * .5 ? s - len : s) / 1.2), 2.) < .5 ? vec3(.03) : vec3(.95);`);
   const rail = painted({ a: p.wall[2], b: p.wall[4], neon: p.neon[0] }, 'c = mix(a, b, step(.5, fract(s / 6.))); c = mix(c, neon, step(.86, vWhere.x * 0. + fract(s / 48.)));');
-  const bank = painted({ a: p.ground[1], b: p.ground[2] }, 'c = mix(a, b, step(.3, sin(vAt.x * .06 + sin(vAt.z * .05) * 2.) + sin(vAt.z * .07)));');
+  const bank = tr.place.ground(p);
   const deck = new T.MeshToonMaterial({ color: p.wall[1], gradientMap: steps, side: T.DoubleSide });
-  const overWater = (i) => tr.a[i % tr.n][0] > 400 && tr.a[i % tr.n][2] > -140 && tr.a[i % tr.n][2] < 160;
-  for (let i = 0; i < tr.n; i += 100) { // 200 m pieces, so what is behind isn't drawn
-    const j = Math.min(i + 100, tr.n);
+  for (let i = 0; i < tr.n;) { // pieces of 200 m at most, so what is behind isn't drawn; a bridge starts its own piece
+    const up = tr.bridge(i);
+    let j = i + 1;
+    while (j < tr.n && j - i < 100 && tr.bridge(j) === up) j++;
     out.push(ribbon(tr, [[-wx, 0.05], [-w, 0], [w, 0], [wx, 0.05]], i, j, asphalt));
     for (const k of [-1, 1]) {
-      const wall = [[wx, 0], [wx + 0.12, 0.8], [wx + 0.3, 0.98], [wx + 0.6, 0.98], [wx + 0.8, 0.8], [wx + 0.9, -0.8]].map(([x, y]) => [x * k, y]);
-      out.push(ribbon(tr, k > 0 ? wall : wall.reverse(), i, j, rail));
-      const slope = [[(wx + 0.8) * k, -0.1], [(wx + 12) * k, -1.2], [(wx + 30) * k, GROUND]];
-      if (!overWater(i) && !overWater(j)) out.push(ribbon(tr, k > 0 ? slope : slope.reverse(), i, j, bank));
+      const add = (rows, mat) => { const r = rows.map(([x, y]) => [x * k, y]); out.push(ribbon(tr, k > 0 ? r : r.reverse(), i, j, mat)); };
+      add([[wx, 0], [wx + 0.12, 0.8], [wx + 0.3, 0.98], [wx + 0.6, 0.98], [wx + 0.8, 0.8], [wx + 0.9, -0.8]], rail);
+      if (!up) add(tr.place.hills ? [[wx + 0.8, -0.1], [wx + 12, -1.5], [wx + 26, -4.4], [wx + 40, -14]] : [[wx + 0.8, -0.1], [wx + 12, -1.2], [wx + 30, GROUND]], bank); // hills: the bank dives under the land
     }
-    if (overWater(i) || overWater(j)) out.push(ribbon(tr, [[-wx - 0.9, -0.8], [wx + 0.9, -0.8]], i, j, deck));
+    if (up) out.push(ribbon(tr, [[-wx - 0.9, -0.8], [wx + 0.9, -0.8]], i, j, deck));
+    if (up !== tr.bridge(j)) { const h = tr.a[j % tr.n][1] + 5, end = new T.Mesh(box(2 * wx + 2, h, 3), deck); end.applyMatrix4(place(tr.world(j * tr.ds, 0, -h / 2 - 0.5), tr.forward(j * tr.ds))); out.push(end); }
+    i = j;
   }
   return out;
 }
 
 // ---------- things beside the road ----------
 /** Boxes with lit windows, all drawn in one go. Each: { at, size: [w, h, d], colour, turn } */
-export function towers(list, p) {
-  const m = new T.MeshToonMaterial({ gradientMap: steps }), win = [0, 1, 2].map((i) => new T.Color(p.win[i % p.win.length]));
+export function towers(list, p, neon = false) { // neon: whole floors light up in one colour
+  const m = new T.MeshToonMaterial({ gradientMap: steps }), win = [0, 1, 2, 3, 4].map((i) => new T.Color(p.win[i % p.win.length]));
   m.onBeforeCompile = (k) => {
     k.uniforms.win = { value: win };
     k.vertexShader = 'varying vec3 vBox, vSize, vOut; flat varying float vId;\n' + k.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vBox = position * vSize; vOut = normal;
       vId = fract(instanceMatrix[3].x * .137 + instanceMatrix[3].z * .311);`);
-    k.fragmentShader = `uniform vec3 win[3]; varying vec3 vBox, vSize, vOut; flat varying float vId; // flat: the slightest rounding would turn the random windows into static
+    k.fragmentShader = `uniform vec3 win[5]; varying vec3 vBox, vSize, vOut; flat varying float vId; // flat: the slightest rounding would turn the random windows into static
       float hash(vec2 q) { return fract(sin(dot(q, vec2(12.99, 78.23)) + vId * 41.) * 43758.5); }\n` + k.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         float lamp = 0.; vec3 light = vec3(0.);
         if (abs(vOut.y) < .5) {
           vec2 q = vec2(abs(vOut.x) > .5 ? vBox.z : vBox.x, vBox.y), cell = vec2(vId > .5 ? 2.6 : 3.4, 3.4), i = floor(q / cell), f = fract(q / cell);
+          ${neon ? 'i.x = vId > .5 ? 0. : floor(q.x / 6.); f.x = .5;' : ''}
           float wide = abs(vOut.x) > .5 ? vSize.z : vSize.x;
           lamp = step(.2, f.x) * step(f.x, .8) * step(.28, f.y) * step(f.y, .74) * step(abs(q.x), wide * .5 - .7) * step(3., q.y) * step(q.y, vSize.y - 2.4);
           float r = hash(i + (abs(vOut.x) > .5 ? 7. : 0.));
-          light = r < .34 ? win[0] : r < .5 ? win[1] : r < .6 ? win[2] : diffuseColor.rgb * .55;
+          light = ${neon ? 'r < .14 ? win[0] : r < .28 ? win[1] : r < .4 ? win[2] : r < .5 ? win[3] : r < .6 ? win[4]' : 'r < .34 ? win[0] : r < .5 ? win[1] : r < .6 ? win[2]'} : diffuseColor.rgb * .55;
           diffuseColor.rgb = mix(diffuseColor.rgb, light, lamp); lamp *= step(r, .6);
           if (vBox.y > vSize.y - 1.) diffuseColor.rgb *= 1.35;
         }`)
       .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, light, lamp);\n#include <opaque_fragment>'); // lit windows ignore the shade
   };
+  m.customProgramCacheKey = () => `towers${neon}`;
   const g = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mesh = new T.InstancedMesh(g, m, list.length);
   list.forEach((b, i) => {
     mesh.setMatrixAt(i, new T.Matrix4().compose(b.at, new T.Quaternion().setFromAxisAngle(UP, b.turn), new T.Vector3(...b.size)));
@@ -117,28 +139,13 @@ export function towers(list, p) {
   return mesh;
 }
 /** Many copies of one model in as few draws as possible. places = matrices */
-function stamp(parts, places, rim = 0.06) {
+export function stamp(parts, places, rim = 0.06) {
   return places.length ? geometries(parts, rim).map(([g, mat]) => { const m = new T.InstancedMesh(g, mat, places.length); places.forEach((p, i) => m.setMatrixAt(i, p)); return m; }) : [];
 }
-const box = (x, y, z) => new T.BoxGeometry(x, y, z);
-const place = (at, face, scale = 1) => new T.Matrix4().compose(at, new T.Quaternion().setFromAxisAngle(UP, Math.atan2(face.x, face.z)), new T.Vector3().setScalar(scale)); // local +Z looks along face
+export const box = (x, y, z) => new T.BoxGeometry(x, y, z);
+export const place = (at, face, scale = 1) => new T.Matrix4().compose(at, new T.Quaternion().setFromAxisAngle(UP, Math.atan2(face.x, face.z)), new T.Vector3().setScalar(scale)); // local +Z looks along face
 
-const palm = (p, r) => {
-  const lean = r() * 1.6 - 0.8, h = 6.5 + r() * 2, out = [part(p.trunk[3], tube([[0, -2, 0], [lean * 0.3, h * 0.4, 0], [lean, h, 0]], 0.26))];
-  for (let k = 0; k < 7; k++) out.push(part(p.leaf[3 + (k & 1)], plate([[0, -0.12], [1.3, -0.5], [2.6, -0.32], [3.3, 0], [2.6, 0.32], [1.3, 0.5], [0, 0.12]], 0.08), { at: [lean, h, 0], rot: [0, k * 51.4 + r() * 14, -16 - (k % 3) * 9] }));
-  return [...out, ...[0, 1, 2].map((k) => part(p.trunk[1], ball(0.24, 1), { at: [lean + Math.cos(k * 2.1) * 0.3, h - 0.25, Math.sin(k * 2.1) * 0.3] }))];
-};
 const lamp = (p) => [part(p.metal[2], tube([[0, -1, 0], [0, 5, 0], [0, 6.6, 0.5], [0, 7, 2.2]], 0.1)), part(p.lamp[0], ball(1, 2), { at: [0, 6.9, 2.4], scale: [0.35, 0.18, 0.6], glow: true })];
-const crane = () => {
-  const c = '#e8505b', d = '#b23350';
-  return [...[-6, 6].flatMap((x) => [-7, 7].map((z) => part(c, box(1.1, 26, 1.1), { at: [x, 13, z] }))), part(d, box(14, 1.4, 1.4), { at: [0, 15, -7] }), part(d, box(14, 1.4, 1.4), { at: [0, 15, 7] }), part(c, box(3, 1.8, 62), { at: [0, 27, 10] }),
-    part(c, box(1.2, 14, 1.2), { at: [0, 34, -4] }), part(d, tube([[0, 41, -4], [0, 34, 17], [0, 27.5, 38]], 0.22)), part(d, tube([[0, 41, -4], [0, 34, -12], [0, 27.5, -20]], 0.22)), part('#ffe08a', box(3.6, 3, 4), { at: [0, 24.6, 16] })];
-};
-const ship = (r) => { // container ship: a chunky hull with a stack of colourful boxes
-  const out = [part('#c4475a', plate([[-30, -7], [26, -7], [36, 0], [26, 7], [-30, 7]], 7), { at: [0, 1.5, 0] }), part('#f4efe6', box(8, 13, 11), { at: [-24, 11, 0] }), part('#3b3f63', box(8.3, 1.8, 11.3), { at: [-24, 15, 0], rim: false })];
-  for (let x = -15; x < 24; x += 7.5) for (let k = 0; k < 2 + r() * 2.4; k++) out.push(part(['#f2a541', '#4fa3d8', '#e8505b', '#6bc28f', '#b98be0'][(r() * 5) | 0], box(7, 3, 11), { at: [x, 6.6 + k * 3.1, 0] }));
-  return out;
-};
 const billboard = ([paint, ink]) => [part('#565071', box(0.5, 6, 0.5), { at: [-3, 1, 0] }), part('#565071', box(0.5, 6, 0.5), { at: [3, 1, 0] }), part('#f8f3ea', box(9.6, 5.2, 0.5), { at: [0, 5.6, 0] }), part(paint, box(9, 4.6, 0.1), { at: [0, 5.6, 0.3], glow: true }),
   ...Array.from({ length: 8 }, (_, k) => k * Math.PI / 8).map((a) => part(ink, box(Math.min(8.8, 4.4 / Math.max(Math.abs(Math.sin(a)), 0.01)), 0.09, 0.04), { at: [0, 5.6, 0.38], rot: [0, 0, a * 180 / Math.PI], glow: true })),
   ...[0.8, 1.4, 2.0].map((q) => part(ink, new T.TorusGeometry(q, 0.05, 4, 16), { at: [0, 5.6, 0.38], glow: true }))];
@@ -151,62 +158,52 @@ const stand = (r) => {
   return [...out, part('#ff5f7a', plate([[-24, -6], [24, -6], [24, 6], [-24, 6]], 0.4), { at: [0, 10.2, -4], rot: [8, 0, 0] }), ...[-22, 0, 22].map((x) => part('#565071', box(0.5, 11, 0.5), { at: [x, 5, -9] }))];
 };
 
-function scenery(tr, p) {
-  const r = random(5), out = [], spots = { palm: [[], [], []], lamp: [], stand: [], board: LIVERIES.map(() => []) }, city = [], wx = tr.half + tr.curb;
-  const beside = (s, x) => { const q = tr.world(s, x); q.y = Math.min(q.y, 0) - 0.4; return q; };
-  const inward = (s, x) => tr.right(s).multiplyScalar(-Math.sign(x));
-  for (let i = 0; i < 1200 && city.length < 190; i++) {
-    const s = r() * tr.length, x = (r() < 0.5 ? -1 : 1) * (tr.half + 24 + r() * 85), at = tr.world(s, x).setY(GROUND - 1), w = 13 + r() * 11, d = 13 + r() * 11;
-    if (at.x > 372 || tr.clear(at) < wx + 5 + Math.max(w, d) * 0.72 || city.some((b) => b.at.distanceTo(at) < (b.size[0] + w) * 0.62)) continue; // the harbour side stays open water
-    const h = 16 + r() ** 1.6 * 58, colour = p.bld[(r() * 4) | 0][2 + ((r() * 2) | 0)], turn = Math.atan2(tr.right(s).x, tr.right(s).z);
-    city.push({ at, size: [w, h, d], colour, turn });
-    if (r() < 0.55) city.push({ at: at.clone().setY(at.y + h), size: [w * 0.66, 5 + r() * 14, d * 0.66], colour, turn });
+function scenery(tr, p) { // what every place has; places.js adds the rest
+  const { place: here } = tr, r = random(5), out = here.dress(tr, p, r), wx = tr.half + tr.curb, lamps = [], boards = LIVERIES.map(() => []), stands = [];
+  const inward = (s, x) => tr.right(s).multiplyScalar(-Math.sign(x)), dry = (s) => !tr.bridge(Math.round(s / tr.ds)) && !here.covered?.(s, tr);
+  for (let s = 14, k = 0; s < tr.length - 10; s += here.lamps, k++) { const x = (k & 1 ? 1 : -1) * (wx + 1.6); if (!here.covered?.(s, tr) && tr.clear(tr.world(s, x)) > wx) lamps.push(place(tr.world(s, x), inward(s, x))); }
+  for (let k = 0; k < 9; k++) { // turned towards who is coming
+    const s = 130 + k * (tr.length - 200) / 9, x = (k & 1 ? 1 : -1) * (tr.half + 7), at = tr.world(s, x).setY(tr.beside(s, x));
+    if (dry(s) && tr.clear(at) > tr.half + 5) boards[k % 6].push(place(at, inward(s, x).addScaledVector(tr.forward(s), -1.1)));
   }
-  out.push(towers(city, p));
-  for (let s = 14, k = 0; s < tr.length; s += 30, k++) { const x = (k & 1 ? 1 : -1) * (wx + 1.6); spots.lamp.push(place(tr.world(s, x), inward(s, x))); }
-  for (let i = 0; i < 90; i++) {
-    const s = r() * tr.length, x = (r() < 0.5 ? -1 : 1) * (tr.half + 5 + r() * 9), at = beside(s, x);
-    if (tr.clear(at) > tr.half + 3 && at.x < 395 && !(s < 80 || s > tr.length - 20)) spots.palm[i % 3].push(place(at, new T.Vector3(Math.sin(i), 0, Math.cos(i)), 0.9 + r() * 0.4));
-  }
-  for (let k = 0; k < 9; k++) { const s = 130 + k * (tr.length - 200) / 9, x = (k & 1 ? 1 : -1) * (tr.half + 7), at = beside(s, x); if (at.x < 395) spots.board[k % 6].push(place(at, inward(s, x).addScaledVector(tr.forward(s), -1.1))); } // turned towards who is coming
-  for (const x of [-1, 1]) spots.stand.push(place(beside(38, x * (tr.half + 8)), inward(38, x)));
-  spots.palm.forEach((m) => out.push(...stamp(palm(p, r), m)));
-  out.push(...stamp(lamp(p), spots.lamp), ...stamp(stand(r), spots.stand, 0.05));
-  spots.board.forEach((m, i) => out.push(...stamp(billboard(LIVERIES[i]), m)));
+  for (const x of [-1, 1]) { const at = tr.world(38, x * (tr.half + 8)); at.y = Math.min(at.y, 0) - 0.4; stands.push(place(at, inward(38, x))); }
+  out.push(...stamp(lamp(p), lamps), ...stamp(stand(r), stands, 0.05));
+  boards.forEach((m, i) => out.push(...stamp(billboard(LIVERIES[i]), m)));
   // start gantry
   const g = 2 * wx + 2.4, arch = [...[-1, 1].map((x) => part('#565071', box(0.9, 9, 0.9), { at: [x * g / 2, 4, 0] })), part('#f8f3ea', box(g + 1, 2, 0.8), { at: [0, 8.2, 0] })];
   for (let k = 0; k < 24; k++) arch.push(part('#1d1826', box(g / 24, 0.9, 0.94), { at: [(k - 11.5) * g / 24, 8.2 + (k & 1 ? 0.45 : -0.45), 0], rim: false }));
   out.push(...stamp(arch, [place(tr.point(3), tr.forward(3).negate())]));
-  // harbour: water, cranes, ships, bridge legs
-  const sea = painted({ a: p.water[2], b: p.water[3], hot: '#ff9d7a' }, `
-    float n = sin(vAt.z * .16 + sin(vAt.x * .05) * 2.) * sin(vAt.x * .09 + sin(vAt.z * .04) * 3.);
-    c = mix(a, b, step(.35, n)); c = mix(c, hot, step(.86, n));`);
-  const water = new T.Mesh(new T.PlaneGeometry(1400, 2000).rotateX(-Math.PI / 2), sea);
-  water.position.set(372 + 700, -2, 0);
-  const land = new T.Mesh(new T.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), painted({ a: p.ground[1], b: p.ground[2] }, 'c = mix(a, b, step(.3, sin(vAt.x * .06 + sin(vAt.z * .05) * 2.) + sin(vAt.z * .07)));'));
-  land.position.set(372 - 2000, GROUND, 0);
-  out.push(water, land, ...stamp(crane(), [-270, -100, 60, 210].map((z) => place(new T.Vector3(540, -2, z), new T.Vector3(-1, 0, 0))), 0.14));
-  [[640, -190, 0.4], [760, 120, 1.9], [600, 330, 2.6]].forEach(([x, z, a]) => out.push(...stamp(ship(r), [place(new T.Vector3(x, -1, z), new T.Vector3(Math.sin(a), 0, Math.cos(a)))], 0.14)));
+  // legs under bridges, never on another stretch of road
   const legs = [];
-  for (let i = 0; i < tr.n; i += 12) if (tr.a[i][0] > 385) for (const x of [-1, 1]) legs.push(place(tr.world(i * tr.ds, x * (tr.half - 1)), tr.forward(i * tr.ds)));
-  out.push(...stamp([part(p.metal[1], new T.CylinderGeometry(0.9, 1.1, 14, 12), { at: [0, -7.9, 0] })], legs));
+  for (let i = 0; i < tr.n; i += 12) if (tr.bridge(i) && tr.a[i][1] > 1) for (const x of [-1, 1]) {
+    const s = i * tr.ds, at = tr.world(s, x * (tr.half - 1));
+    if (tr.a.every((q, j) => Math.min(Math.abs(i - j), tr.n - Math.abs(i - j)) < 30 || Math.hypot(q[0] - at.x, q[2] - at.z) > wx + 3)) legs.push(place(at, tr.forward(s)));
+  }
+  out.push(...stamp([part(p.metal[1], new T.CylinderGeometry(0.9, 1.1, 16, 12), { at: [0, -8.9, 0] })], legs));
+  if (here.hills) { // the land itself: a coarse sheet, its height worked out from the road
+    const xs = tr.a.map((q) => q[0]), zs = tr.a.map((q) => q[2]), x0 = Math.min(...xs) - 780, z0 = Math.min(...zs) - 780, w = Math.max(...xs) + 780 - x0, d = Math.max(...zs) + 780 - z0;
+    const sheet = new T.PlaneGeometry(w, d, Math.round(w / 22), Math.round(d / 22)).rotateX(-Math.PI / 2).translate(x0 + w / 2, 0, z0 + d / 2), q = sheet.attributes.position;
+    for (let i = 0; i < q.count; i++) q.setY(i, tr.land(q.getX(i), q.getZ(i)));
+    sheet.computeVertexNormals();
+    out.push(new T.Mesh(sheet, here.ground(p)));
+  }
   return out;
 }
 
-export function sky(pal) { // dusk: gradient, big soft sun, stars up high
+export function sky(pal, { sun = [0.45, 0.1, -1], sunColour = '#ffd18c', glow = 1, stars = 1 } = {}) { // gradient, big soft sun or moon, stars up high
   const c = (h) => ({ value: new T.Color(h) });
   const m = new T.Mesh(new T.SphereGeometry(1200, 32, 20), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false, uniforms: { top: c(pal.sky[0]), low: c(pal.sky[1]), haze: c(pal.fog), sun: { value: new T.Vector3(0.45, 0.1, -1).normalize() } },
+    side: T.BackSide, depthWrite: false, fog: false, uniforms: { top: c(pal.sky[0]), low: c(pal.sky[1]), haze: c(pal.fog), sun: { value: new T.Vector3(...sun).normalize() }, disc: c(sunColour), halo: { value: glow }, stars: { value: stars } },
     vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform vec3 top, low, haze, sun; varying vec3 d;
+    fragmentShader: `uniform vec3 top, low, haze, sun, disc; uniform float halo, stars; varying vec3 d;
       void main() {
         vec3 n = normalize(d), c = mix(haze, low, smoothstep(-.02, .06, n.y));
         c = mix(c, mix(low, top, .55), smoothstep(.05, .22, n.y)); c = mix(c, top, smoothstep(.2, .6, n.y));
         float a = dot(n, sun);
-        c = mix(c, vec3(1., .82, .55), .4 * smoothstep(.95, .985, a) + .6 * smoothstep(.9925, .9935, a));
+        c = mix(c, disc, .4 * halo * smoothstep(.95, .985, a) + (1. - .4 * halo) * smoothstep(.9925, .9935, a));
         vec2 q = vec2(atan(n.x, n.z) * 40., n.y * 60.), i = floor(q), f = fract(q) - .5;
         float h = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5);
-        c += step(.93, h) * smoothstep(.12, .04, length(f)) * smoothstep(.3, .55, n.y) * .8;
+        c += step(.93, h) * smoothstep(.12, .04, length(f)) * smoothstep(.3, .55, n.y) * .8 * stars;
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }` }));
@@ -245,10 +242,10 @@ export function bird() {
 }
 
 export function buildTrack(scene, data) {
-  const tr = new Track(data), p = data.palette, dome = sky(p);
+  const tr = new Track(data), p = data.palette, dome = sky(p, tr.place.sky), things = [...road(tr, p), ...scenery(tr, p)];
   scene.fog = new T.Fog(p.fog, data.fog[0], data.fog[1]);
   lights(scene, p.light);
-  scene.add(dome, ...road(tr, p), ...scenery(tr, p));
+  scene.add(dome, ...things);
   const gates = [...data.gates.map((g) => crossing(tr, g, scene)), ...data.slides.map((g) => slider(tr, g, scene))];
-  return { track: tr, dome, gates };
+  return { track: tr, dome, gates, alive: things.filter((o) => o.userData.tick) }; // alive: moves by itself, tick(seconds)
 }

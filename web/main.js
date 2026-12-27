@@ -10,17 +10,17 @@ import * as net from './net.js';
 import qrcode from './vendor/qrcode.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'curious-for-speed', CARS = SHAPES.length, PAINTS = LIVERIES.length;
-const MINE = ['#ffc94d', '#4fc3ff', '#ff7ab8', '#7be06a']; // each player's own colour in the garage
+const TRACKS = 4, MINE = ['#ffc94d', '#4fc3ff', '#ff7ab8', '#7be06a']; // each player's own colour in the garage
 const spanish = navigator.language.startsWith('es');
 
 // ---------- saving: only player 1's car, how many are won, and the grown-up settings ----------
-const save = { won: 1, shape: 0, livery: 0, speed: 1, music: 0.7, sfx: 0.9, openAll: false, pads: {} };
+const save = { won: 1, shape: 0, livery: 0, track: 1, speed: 1, music: 0.7, sfx: 0.9, openAll: false, pads: {} };
 try { // a damaged or old save falls back to the defaults, field by field
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {};
   for (const k in save) if (typeof old[k] === typeof save[k] && old[k] !== null) save[k] = old[k];
 } catch { /* defaults */ }
 const whole = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : lo);
-save.won = whole(save.won, 1, CARS); save.shape = whole(save.shape, 0, CARS - 1); save.livery = whole(save.livery, 0, PAINTS - 1);
+save.won = whole(save.won, 1, CARS); save.shape = whole(save.shape, 0, CARS - 1); save.livery = whole(save.livery, 0, PAINTS - 1); save.track = whole(save.track, 1, TRACKS);
 save.speed = clamp(save.speed, 0.6, 1.3) || 1; save.music = clamp(save.music, 0, 1) || 0; save.sfx = clamp(save.sfx, 0, 1) || 0;
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private window: play without saving */ } };
 const openCars = () => (guest ? guest.open : save.openAll || players >= 3 ? CARS : save.won), isOpen = (shape) => shape < openCars();
@@ -32,7 +32,7 @@ if (LAN) sessionStorage.me ??= net.newId(); // a reloaded phone gets its own sea
 let locals = 1, guests = [], host = null, guest = net.isCode(LAN) ? { link: null, me: 0, open: save.won, snapAt: 0, id: sessionStorage.me } : null;
 let players = 1, race = null, paused = false, busy = false, fresh = -1, t = 0, before = 0;
 const own = [{ shape: save.shape, livery: save.livery }, { shape: 1, livery: 1 }, { shape: 5, livery: 5 }, { shape: 7, livery: 3 }];
-let picks = [own[0]];
+let picks = [own[0]], track = save.track;
 const seatOf = (control) => (guest ? guest.me : control), here = () => (guest ? [guest.me] : picks.slice(0, locals).map((_, i) => i)), shown = () => (guest ? [guest.me] : picks.map((_, i) => i));
 
 // ---------- drawing ----------
@@ -103,6 +103,25 @@ function cycle(i, shape, livery) {
   if (guest) { guest.last = { ...p }; guest.link?.say({ t: 'pick', ...p }); return; }
   tellGarage();
   if (i === 0 && isOpen(p.shape)) { save.shape = p.shape; save.livery = p.livery; store(); }
+}
+
+// ---------- which track: four pictures. Any screen may choose; the host's choice counts ----------
+$('tracks').replaceChildren(...Array.from({ length: TRACKS }, (_, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.style.backgroundImage = `url(img/track_${i + 1}.jpg)`;
+  b.setAttribute('aria-label', `Track ${i + 1}`);
+  b.innerHTML = `<span class="key">${i + 1}</span>`;
+  b.onclick = () => { pickTrack(i + 1); $('go').focus({ focusVisible: false }); };
+  return b;
+}));
+function showTrack(n) { track = n; [...$('tracks').children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n)); }
+function pickTrack(n) {
+  if (race || busy) return;
+  sound.play('blip', 0.8 + n * 0.1);
+  if (guest) { guest.link?.say({ t: 'track', n }); return; }
+  showTrack(n);
+  save.track = n; store();
+  tellGarage();
 }
 
 // Where each view sits: 1 = all, 2 = top and bottom, 3 and 4 = quarters. As shares of the window, from the top left.
@@ -239,7 +258,7 @@ function go() {
 async function start() {
   guests = guests.filter((g) => g.link);
   picks = [...own.slice(0, locals), ...guests.map((g) => g.pick)]; players = picks.length;
-  info = { t: 'race', track: 1, picks: picks.map((p) => ({ ...p })), seed: (Math.random() * 1e9) | 0, speed: save.speed };
+  info = { t: 'race', track, picks: picks.map((p) => ({ ...p })), seed: (Math.random() * 1e9) | 0, speed: save.speed };
   guests.forEach((g, i) => { Object.assign(g, { seat: locals + i, ready: false, input: IDLE, heard: performance.now() }); g.link.say({ ...info, me: g.seat }); });
   await build(info, here(), false);
   patience = performance.now() + 8000;
@@ -295,7 +314,7 @@ const IDLE = { x: 0, nitro: false };
 let info = null, patience = 0, sentAt = 0, queue = Promise.resolve();
 const tellAll = (m, except) => { if (guest) guest.link?.say(m); else for (const g of guests) if (g !== except) g.link?.say(m); };
 const inRace = (g) => race && g.seat !== null;
-function tellGarage() { if (!guest) guests.forEach((g, i) => { if (!inRace(g)) g.link?.say({ t: 'garage', picks, me: locals + i, open: openCars() }); }); }
+function tellGarage() { if (!guest) guests.forEach((g, i) => { if (!inRace(g)) g.link?.say({ t: 'garage', picks, track, me: locals + i, open: openCars() }); }); }
 /** The host waits for every screen to have the track ready; a guest stands still when it stops hearing from the host. */
 function waiting(now) { return guest ? now - guest.snapAt > 1200 : now < patience && guests.some((g) => inRace(g) && g.link && !g.ready); }
 function talk(now) {
@@ -330,6 +349,7 @@ function welcome(link) { // host: someone scanned the code. Nothing they send is
     const seat = g.seat ?? locals + guests.indexOf(g);
     if (m.t === 'input') { g.heard = performance.now(); g.input = { x: clamp(Number(m.x) || 0, -1, 1), nitro: m.nitro === true }; }
     else if (m.t === 'pick' && !race) { g.pick.shape = whole(m.shape, 0, CARS - 1); g.pick.livery = whole(m.livery, 0, PAINTS - 1); dress(seat); garage.slots[seat].pop = 1; tellGarage(); }
+    else if (m.t === 'track' && Number.isInteger(m.n) && m.n >= 1 && m.n <= TRACKS) pickTrack(m.n);
     else if (m.t === 'ready') g.ready = true;
     else if (m.t === 'honk') { honkFrom(seat); tellAll({ t: 'honk', seat }, g); }
     else if (m.t === 'go') go();
@@ -354,7 +374,7 @@ function follow(link) { // guest: what the host tells us
   link.say({ t: 'hello', id: guest.id, pick: guest.last });
   link.onSay = (m) => {
     if (m.t === 'garage') {
-      Object.assign(guest, { me: m.me, open: m.open }); picks = m.picks;
+      Object.assign(guest, { me: m.me, open: m.open }); picks = m.picks; showTrack(m.track);
       if (guest.racing) { guest.racing = false; queued(leave); } else if (!race) setPlayers();
     } else if (m.t === 'race') {
       guest.racing = true; guest.me = m.me; picks = m.picks; guest.snapAt = 0;
@@ -474,7 +494,8 @@ addEventListener('keydown', (e) => {
   const m = meaning(e.code);
   if (menuOpen()) { if (m && e.target.type !== 'range' && PLAY[e.code]) move(m[1] === 'left' || m[1] === 'horn' ? -1 : 1); return; }
   if (race) { if (m ? m[1] === 'horn' : !['F1', 'Tab'].includes(e.code)) honk(m?.[0]); return; }
-  if (m && PLAY[e.code]) cycle(seatOf(m[0]), m[1] === 'left' ? -1 : m[1] === 'right' ? 1 : 0, m[1] === 'horn' ? -1 : m[1] === 'nitro' ? 1 : 0);
+  if (/^Digit[1-4]$/.test(e.code)) pickTrack(+e.code[5]);
+  else if (m && PLAY[e.code]) cycle(seatOf(m[0]), m[1] === 'left' ? -1 : m[1] === 'right' ? 1 : 0, m[1] === 'horn' ? -1 : m[1] === 'nitro' ? 1 : 0);
   else if (['Enter', 'Space'].includes(e.code)) { if (e.target.tagName !== 'BUTTON') go(); } // on a button the browser presses it
   else if (!['Tab', 'F1', 'ShiftLeft', 'ShiftRight'].includes(e.code)) honk();
 });
@@ -527,7 +548,8 @@ function readPad(p, i) {
   } else if (i >= locals) { if (any && !busy && !guest && players < 4) { setPlayers(players + 1); sound.play('blip', 1.3); } } // a new friend joins
   else {
     if (sx || sy) cycle(seatOf(i), sx, sx ? 0 : -sy);
-    if (press('nitro') || start || (unknown && fresh.length)) go(); else if (fresh.length) honk(i);
+    if (press('nitro') || start || (unknown && fresh.length)) go(); else if (fresh.length && i === 0) pickTrack((track - 1 + (fresh[0] === 4 ? TRACKS - 1 : 1)) % TRACKS + 1); // player 1's spare buttons turn the pages; 4 = left shoulder
+    else if (fresh.length) honk(i);
   }
 }
 const ASK = { left: ['LEFT', 'IZQUIERDA'], right: ['RIGHT', 'DERECHA'], up: ['UP', 'ARRIBA'], down: ['DOWN', 'ABAJO'], nitro: ['the button for NITRO', 'el botón del NITRO'], pause: ['the button to PAUSE', 'el botón de PAUSA'] };
@@ -550,8 +572,9 @@ addEventListener('blur', () => { letGo(); if (!guest && !guests.length) pause();
 document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); if (!guest) pause(); } sound.sleep(document.hidden); });
 
 sound.setVolume(save.music, save.sfx);
+showTrack(track);
 if (guest) { document.body.classList.add('guest'); linkSays('off'); net.join(LAN, { onOpen: follow, onLost: (blocked) => { guest.link = null; if (blocked) linkSays('blocked'); else if ($('link').className !== 'none') linkSays('off'); }, onNobody: () => linkSays('none') }); }
 leave();
 if (!guest && sessionStorage.lan) share(true);
 requestAnimationFrame(frame);
-window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, share, lobby: () => garage.slots.filter((s) => s.g.visible && s.node), save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs
+window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, get track() { return track; }, pickTrack, share, lobby: () => garage.slots.filter((s) => s.g.visible && s.node), save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs
