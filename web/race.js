@@ -15,8 +15,8 @@ const toward = (a, b, d) => (Math.abs(b - a) <= d ? b : a + Math.sign(b - a) * d
 
 export class Race {
   /** picks: one { shape, livery } per player, 1 to 4 */
-  constructor(data, picks, { speed = 1, laps = data.laps, seed = 1, on = () => {} } = {}) {
-    Object.assign(this, { on, laps, gs: speed, t: 0, clock: 0, state: 'countdown', lights: 0, assist: 0, bumpTimes: [], bumps: 0, nearMisses: 0, leadT: 0, rng: random(seed) });
+  constructor(data, picks, { speed = 1, laps = data.laps, seed = 1, mine, follower = false, on = () => {} } = {}) {
+    Object.assign(this, { on, laps, follower, gs: speed, t: 0, clock: 0, state: 'countdown', lights: 0, assist: 0, bumpTimes: [], bumps: 0, nearMisses: 0, leadT: 0, rng: random(seed) });
     this.scene = new T.Scene();
     Object.assign(this, buildTrack(this.scene, data));
     this.length = this.track.length;
@@ -45,7 +45,9 @@ export class Race {
     this.bits.forEach((_, i) => this.bitMesh.setColorAt(i, new T.Color('#fff')));
     this.scene.add(this.bitMesh);
     this.nextBit = 0;
-    const watched = this.players.length === 3 ? [...this.players, this.rivals[0]] : this.players; // with 3, the spare corner follows a rival
+    this.mine = mine ?? this.players.map((_, i) => i); // the players at this screen; the others watch on their own
+    const watched = this.mine.map((i) => this.players[i]);
+    if (watched.length === 3) watched.push(this.racers.find((r) => !watched.includes(r))); // the spare corner follows someone else
     this.views = watched.map((r) => ({ r, camera: new T.PerspectiveCamera(70, 16 / 9, 0.3, 1500), look: new T.Vector3(), t: 0 }));
     this.moveGates(0);
     this.all.forEach((r) => this.pose(r, 0));
@@ -96,7 +98,7 @@ export class Race {
       if (p.d >= this.laps * this.length) {
         p.done = true; p.boosting = false;
         this.on('home', p);
-        if (players.every((q) => q.done)) { this.state = 'finish'; this.endT = 0; this.shown = 0; this.on('finish'); }
+        if (players.every((q) => q.done || q.away)) { this.state = 'finish'; this.endT = 0; this.shown = 0; this.on('finish'); }
       }
     }
     for (const v of this.views) if (v.r.done) this.swingRound(v, dt); else this.follow(v, dt);
@@ -111,7 +113,7 @@ export class Race {
   }
 
   drive(p, input, dt) {
-    if (p.done) { this.driveRival(p, dt); p.speed = Math.min(p.speed, CRUISE * this.gs * 0.8); return; } // over the line: cruise on by itself
+    if (p.done || p.away) { p.boosting = false; this.driveRival(p, dt); p.speed = Math.min(p.speed, CRUISE * this.gs * 0.8); return; } // over the line, or its screen went away: cruise on by itself
     const was = p.boosting;
     p.boosting = input.nitro && p.nitro > (was ? 0.02 : 0.3); // once dry it waits for 30 %, so holding it for ever still gives bursts
     if (p.boosting && !was) this.on('nitro', p); else if (input.nitro && !p.pressed && !p.boosting) this.on('empty', p);
@@ -142,7 +144,7 @@ export class Race {
     for (const g of this.gates) {
       const front = this.track.ahead(g.s, this.s(r)) - HALF_L;
       if (front < -0.2 || front > r.speed * dt + 0.5 || !this.blocked(g, r.x)) continue;
-      if (r.speed > 6 && this.bumped(r) && r.who >= 0) this.countBump();
+      if (r.speed > 6 && this.bumped(r) && r.who >= 0) this.countBump(r);
       return true;
     }
     return false;
@@ -198,7 +200,7 @@ export class Race {
   driveRival(r, dt) {
     r.tx = this.bestX(r);
     r.vx = lerp(r.vx, clamp((r.tx - r.x) * 1.6, -8, 8), ease(5, dt));
-    const last = this.players.filter((p) => !p.done).sort((a, b) => a.d - b.d)[0], gap = last ? r.d - last.d : 0; // rivals wait for whoever is furthest back
+    const last = this.players.filter((p) => !p.done && !p.away).sort((a, b) => a.d - b.d)[0], gap = last ? r.d - last.d : 0; // rivals wait for whoever is furthest back
     let band = last ? clamp(1 - gap / 450, 0.88, 1.04) : 1; // leaders ease off a lot, chasers hardly speed up: an overtake can be held
     if (r.kind === 'rival' && gap > 0) band -= 0.06 * this.assist;
     let want = r.cruise * r.skill * band;
@@ -229,7 +231,7 @@ export class Race {
       if (Math.abs(t.tx - t.x) > 0.3) t.blinkT = Math.max(t.blinkT, 0.3);
       t.x += t.vx * dt;
       if (!this.held(t, dt)) t.d += t.speed * dt;
-      if (this.state === 'race' && this.players.every((p) => track.ahead(this.s(t), this.s(p)) < -120)) this.recycle(t);
+      if (!this.follower && this.state === 'race' && this.players.every((p) => track.ahead(this.s(t), this.s(p)) < -120)) this.recycle(t);
     }
   }
   recycle(t) { // left far behind: comes back ahead of someone, where there is room
@@ -257,7 +259,7 @@ export class Race {
 
   // ---------------- touching ----------------
   bumped(r) { r.wobble = 0.35; if (r.wait > 0) return false; r.wait = 0.5; return true; }
-  countBump() { this.bumps++; this.bumpTimes.push(this.clock); this.on('bump'); }
+  countBump(r) { this.bumps++; this.bumpTimes.push(this.clock); this.on('bump', r); }
   collide(dt) {
     const { all, track } = this;
     for (let i = 0; i < this.racers.length; i++) for (let j = i + 1; j < all.length; j++) { // traffic never minds other traffic
@@ -271,7 +273,7 @@ export class Race {
       const [back, front] = ds > 0 ? [b, a] : [a, b];
       back.speed = Math.min(back.speed, front.speed * 0.9);
       const ha = this.bumped(a), hb = this.bumped(b);
-      if ((a.who >= 0 && ha) || (b.who >= 0 && hb)) this.countBump();
+      if (a.who >= 0 && ha) this.countBump(a); else if (b.who >= 0 && hb) this.countBump(b);
     }
     for (const p of this.players) {
       if (p.done) continue;
@@ -290,6 +292,34 @@ export class Race {
     this.assist = toward(this.assist, want, (want > this.assist ? 0.5 : 0.03) * dt);
   }
   progress(r) { return this.state === 'podium' ? 1 : clamp(r.d / (this.laps * this.length), 0, 1); }
+
+  // ---------------- several screens ----------------
+  /** Everything another screen needs to agree with this one. */
+  snapshot() {
+    const n = (v) => Math.round(v * 100) / 100;
+    return { t: 'snap', at: n(this.t), clock: n(this.clock), state: this.state, cars: this.all.map((r) => [n(r.d), n(r.x), n(r.speed), n(r.vx), (r.boosting ? 1 : 0) + (r.done ? 2 : 0) + (r.away ? 4 : 0) + (r.pressed ? 8 : 0) + (r.blinkT > 0.3 ? 16 : 0), r.kind === 'traffic' ? r.tx : n(r.nitro), n(r.ix)]) };
+  }
+  /** This screen runs the same race by itself, so its own car answers at once; every snapshot pulls it back towards the truth. */
+  correct(s) {
+    if (this.state === 'podium') return;
+    if (s.state === 'podium') { this.podium(); return; }
+    if (this.state === 'countdown' && s.state !== 'countdown') { this.state = 'race'; this.lights = 4; this.on('light', 4); }
+    const pull = (a, b, k, far) => (Math.abs(b - a) > far ? b : a + (b - a) * k);
+    this.t = pull(this.t, s.at, 0.2, 0.5); this.clock = pull(this.clock, s.clock, 0.2, 0.5);
+    this.all.forEach((r, i) => {
+      const [d, x, speed, vx, flags, extra, ix] = s.cars[i], own = this.mine.includes(r.who), jump = Math.abs(d - r.d) > 12;
+      r.d = pull(r.d, d, own ? 0.1 : 0.25, 12);
+      r.x = jump ? x : pull(r.x, x, own ? 0.1 : 0.35, 3);
+      r.away = !!(flags & 4);
+      if (r.kind === 'traffic') r.tx = extra; else r.nitro = pull(r.nitro, extra, 0.2, 0.3);
+      if (flags & 16) r.blinkT = Math.max(r.blinkT, 0.4);
+      if (jump) r.wasAhead = [];
+      if (own) { r.speed = pull(r.speed, speed, 0.15, 12); return; }
+      r.speed = speed; r.vx = vx;
+      r.input = { x: ix, nitro: !!(flags & 8) };
+    });
+    if (s.state === 'finish' && this.state === 'race') { this.players.forEach((p) => { p.done = true; }); Object.assign(this, { state: 'finish', endT: 0, shown: 0 }); this.on('finish'); }
+  }
 
   // ---------------- looks ----------------
   pose(r, dt) {

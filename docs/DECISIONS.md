@@ -52,3 +52,12 @@ User: "rewrite rail-shooter and curious for speed to be web-based. but actually,
 - **Webs are drawn by the shader**, not modelled, so they stay sharp up close. *Change:* `paintFor()` in `web/cars.js`; look at `web/gallery.html`.
 - **Songs stream** through an audio element instead of loading fully: 14 MB for three of them.
 - **Check everything:** `web/test.sh`.
+
+## Several screens (2026-12-26, branch `web`)
+User: "can we add lan multiplayer?" with the first player showing an address, the second scanning a QR, and everyone on their own screen.
+- **The QR carries a 4-letter game code, not an IP** (`?lan=k7mx`). A web page cannot accept connections on an address, and an https site may not call `192.168…`. So the screens talk directly (WebRTC) after one hello through PeerJS's free public server. That server sees the code and the devices' connection details, only while sharing is on; the race never passes through it. *Risk:* it can go away. *Change:* `BROKER` in `web/net.js`; it is open source and can run at home.
+- **Internet is needed to join, not to play.** No STUN server, so it only works inside one network, and nobody learns the home's public address. Guest Wi-Fi that isolates devices will not work.
+- **The first screen runs the race.** The others run the same race and are pulled towards it 20 times a second, so their own car answers at once. *Change:* `snapshot()` and `correct()` in `web/race.js`.
+- **People at the first screen and on their own screens mix**, up to 4 in all. The first screen's won cars count; a guest's own progress is untouched.
+- **Any screen can start, pause and go on.** A phone that sleeps or drops out: its car drives itself, and it gets the same seat back when it returns.
+- **Phones: hold the left or right half to steer, nitro is one big middle button that is also the tank.** A tap is a 1.5 s burst, so the thumb can go back to steering. This replaces dragging. *Change:* `burst` in `buildHuds()`, `web/main.js`.

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 pids=()
 node test/bots.mjs & pids+=($!)
-for part in garage drive friends finish pad; do node test/browser.mjs $part "$1" & pids+=($!); done
+for part in garage drive friends finish pad lan rejoin; do node test/browser.mjs $part "$1" & pids+=($!); done
 fail=0; for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "SELFTEST PASS" || echo "SELFTEST FAIL"
 exit $fail

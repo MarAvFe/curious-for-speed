@@ -1,5 +1,5 @@
 // Opens the real page in headless Chrome: garage, buttons, keys, touch, split screen, finish and controllers work, saving works.
-// Usage: node web/test/browser.mjs garage|drive|friends|finish|pad [screenshot folder]   (test.sh runs all parts at once; CHROME=/path if not found)
+// Usage: node web/test/browser.mjs garage|drive|friends|finish|pad|lan|rejoin [screenshot folder]   (test.sh runs all parts at once; CHROME=/path if not found)
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ const server = createServer((q, a) => {
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 const profile = mkdtempSync(join(tmpdir(), 'curious-for-speed-'));
-const proc = spawn(chrome, ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', `--window-size=${shots ? '1280,720' : '800,450'}`,
+const proc = spawn(chrome, ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', `--window-size=${shots ? '1280,720' : ['lan', 'rejoin', 'finish', 'friends'].includes(part) ? '480,270' : '800,450'}`,
   '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let failed = 0;
 const end = () => { proc.once('exit', () => { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); process.exit(failed ? 1 : 0); }); proc.kill(); };
@@ -51,6 +51,10 @@ const visible = (q) => `!document.querySelector('${q}').hidden`;
 const press = async (q) => { const [x, y] = await js(`(() => { const e = document.querySelector('${q}'); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
 
 await send('Runtime.enable'); await send('Page.enable');
+// about 20 frames a second: these browsers draw without a graphics card, and flat out they starve each other
+const calm = '{ const next = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => next(f), 35); }'
+  + (['lan', 'rejoin'].includes(part) && !shots ? 'for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) WebGL2RenderingContext.prototype[f] = () => {};' : ''); // the two-screen parts check messages, the others check the picture
+await send('Page.addScriptToEvaluateOnNewDocument', { source: calm });
 await send('Page.addScriptToEvaluateOnNewDocument', { source: 'if (!sessionStorage.kept) { localStorage.clear(); sessionStorage.kept = 1; }' });
 const hold = (code, on) => send('Input.dispatchKeyEvent', { type: on ? 'keyDown' : 'keyUp', code, key: code });
 const ready = () => until('!document.getElementById("fade").className');
@@ -192,6 +196,79 @@ if (part === 'pad') { // a fake PS2 adapter: d-pad is one axis resting at 1.28, 
   await b(3); check('and goes on', !await js(visible('#paused')));
   await js('fakes.pop()');
   check('unplugging a controller pauses', await until(visible('#paused')));
+}
+
+if (part === 'lan' || part === 'rejoin') { // two screens: this tab hosts, a second tab scans the code. LIVE=1 uses the real public server for the hello
+  const fake = `{ const Real = WebSocket; window.WebSocket = class {
+    constructor(u) { if (!u.includes('peerjs')) return new Real(u); this.readyState = 0; this.id = new URL(u).searchParams.get('id'); this.c = new BroadcastChannel('broker');
+      this.c.onmessage = (e) => { if (e.data.dst === this.id) this.onmessage({ data: JSON.stringify(e.data) }); };
+      setTimeout(() => { this.readyState = 1; this.onmessage({ data: '{"type":"OPEN"}' }); }, 20); }
+    send(d) { d = JSON.parse(d); if (d.dst) this.c.postMessage({ ...d, src: this.id }); }
+    close() { this.readyState = 3; this.c.close(); } }; }`;
+  const live = !!process.env.LIVE;
+  if (!live) await send('Page.addScriptToEvaluateOnNewDocument', { source: fake });
+  await open();
+  if (part === 'rejoin') await js('game.share(true)');
+  else {
+  await hold('F1', true); await until(visible('#parent'), 9000); await hold('F1', false);
+  check('nothing is shared until asked', await js('!game.host && document.getElementById("qr").hidden'));
+  await press('#lan');
+  }
+  await until('game.host?.ok');
+  if (shots) await js('document.getElementById("qr").hidden = false; document.getElementById("qr").scrollIntoView()'); await shot('lan-menu'); // hidden on localhost, where a phone could not follow it
+  const url = await js('game.host.url');
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const two = new WebSocket(page.webSocketDebuggerUrl.replace(/[^/]+$/, targetId));
+  await new Promise((r) => two.addEventListener('open', r));
+  const wait2 = new Map(); let id2 = 0;
+  two.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.method === 'Runtime.exceptionThrown') errors.push(`guest: ${m.params.exceptionDetails.exception?.description}`); wait2.get(m.id)?.(m.result); wait2.delete(m.id); });
+  const send2 = (method, params = {}) => new Promise((r) => { wait2.set(++id2, r); two.send(JSON.stringify({ id: id2, method, params })); });
+  const js2 = async (expression) => { const r = await Promise.race([send2('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), sleep(4000)]); if (!r) return undefined; if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description}`); return r.result.value; };
+  // without a graphics card, a tab that loads while the other one races can freeze for half a minute, hence the 4 s limit above (3 s in all on a real one)
+  const until2 = async (what, ms = 20000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(100)) if (await js2(what)) return true; return false; };
+  const shot2 = async (name) => { if (shots) writeFileSync(join(shots, `${name}.png`), Buffer.from((await send2('Page.captureScreenshot')).data, 'base64')); };
+  const touch2 = (type, ...p) => send2('Input.dispatchTouchEvent', { type, touchPoints: p.map(([x, y], i) => ({ x, y, id: i })) });
+  await send2('Runtime.enable'); await send2('Page.enable');
+  await send2('Page.addScriptToEvaluateOnNewDocument', { source: calm });
+  if (!live) await send2('Page.addScriptToEvaluateOnNewDocument', { source: fake });
+  await send2('Emulation.setDeviceMetricsOverride', { width: shots ? 740 : 370, height: shots ? 360 : 180, deviceScaleFactor: 1, mobile: true });
+  await send2('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await send2('Page.navigate', { url });
+  check('the second screen joins', await until('game.players === 2 && !!game.guests[0]?.link', 30000) && await until2('!!game.guest?.link && game.guest.me === 1'));
+  if (part === 'lan') {
+  await press('#done'); await shot2('lan-phone-garage');
+  await js2('document.querySelectorAll(".paint")[4].click(); document.querySelector(".shape.right").click(); 0');
+  check('its choices show on the first screen', await until('game.picks[1].livery === 4 && game.picks[1].shape === 2')); await shot('lan-garage');
+  await js2('document.getElementById("go").click()'); await sleep(400);
+  check('a locked car does not start there either', !await js('!!game.race'));
+  await js2('document.querySelector(".shape.left").click(); 0'); await until('game.picks[1].shape === 1');
+  await js2('document.getElementById("go").click()');
+  check('either screen can start, each with its own full view', await until('!!game.race && game.race.views.length === 1 && game.race.views[0].r.who === 0') && await until2('!!game.race && game.race.views.length === 1 && game.race.views[0].r.who === 1'));
+  check('both leave the lights together', await until('game.race.state === "race"', 40000) && await until2('game.race.state === "race"'));
+  await until('game.race.players[1].d > 20', 30000);
+  await touch2('touchStart', shots ? [600, 150] : [320, 80]);
+  check('holding the right side of the phone steers its car on both screens', await until2('game.race.players[1].x > 4') && await until('game.race.players[1].x > 3.5'));
+  await touch2('touchEnd');
+  await touch2('touchStart', shots ? [370, 290] : [185, 140]); await touch2('touchEnd');
+  check('one tap on the middle button is a burst of nitro', await until('game.race.players[1].boosting')); await shot2('lan-phone-race');
+  const far = []; for (let i = 0; i < 8; i++) { await sleep(250); const [a, b] = await Promise.all([js('game.race.all.map((r) => r.d)'), js2('game.race.all.map((r) => r.d)')]); far.push(Math.max(...a.slice(0, 4).map((d, k) => Math.abs(d - b[k])))); }
+  far.sort((a, b) => a - b); check('both screens agree where the racers are', far[4] < 8, `(${far[4].toFixed(1)} m apart, ${await js2('Math.round(performance.now() - game.guest.snapAt)')} ms old)`);
+  await js2('document.getElementById("pause").click()');
+  check('pausing one pauses both', await until(visible('#paused')) && await until2(visible('#paused')));
+  await js('document.getElementById("resume").click()');
+  check('and going on too', await until2('document.getElementById("paused").hidden'));
+  } else {
+  await js('game.start()'); await until('game.race?.state === "race"', 40000); await until2('game.race?.state === "race"');
+  await send2('Page.reload'); await sleep(300);
+  check('a phone that drops out: its car drives on by itself', await until('game.race.players[1].away', 15000));
+  check('and gets the same car back', await until2('window.game?.race?.state === "race" && game.race.views[0].r.who === 1', 60000) && await until('!game.race.players[1].away && game.guests.length === 1'));
+  await js('game.race.players.forEach((p) => { p.d = 2 * game.race.length - 30; }); 0');
+  check('the podium comes on both', await until('game.race.state === "podium"', 50000) && await until2('game.race.state === "podium"'));
+  await until('game.race.endT > 2.2', 30000); await key('KeyX');
+  check('and both go back to the garage', await until('!game.race', 20000) && await until2('!game.race', 20000) && await js('game.players') === 2);
+  await send('Target.closeTarget', { targetId });
+  check('leaving frees the seat', await until('game.players === 1', 15000));
+  }
 }
 
 check('no errors in the console', errors.length === 0, errors.join('\n'));
