@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- **Web version (in progress, `web/`):** plays in the browser with nothing to install. So far: all four tracks, picked by their picture (Red Canyon with a rock arch and hot-air balloons, Neon Downtown with light rings and flying cars, Frost Pass with falling snow, cable cars and a frozen lake), eight redrawn cars in six colours, 1–4 players on one screen, controllers, touch, or each player on their own phone (grown-up menu → several screens → scan the code). Try it with `python3 -m http.server 8476 -d web`.
+- **Web version:** plays in the browser at [marcelloavila.com/curious-for-speed](https://marcelloavila.com/curious-for-speed/) with nothing to install. All four tracks, picked by their picture (Red Canyon with a rock arch and hot-air balloons, Neon Downtown with light rings and flying cars, Frost Pass with falling snow, cable cars and a frozen lake), eight redrawn cars in six colours, 1–4 players on one screen, controllers, touch, or each player on their own phone (grown-up menu → several screens → scan the code).
 
 ## [0.2.1] - 2026-12-05
 
