@@ -88,7 +88,7 @@ function setPlayers(n) {
     d.querySelectorAll('.paint').forEach((b, k) => { b.onclick = () => { cycle(i, 0, k - picks[i].livery); $('go').focus({ focusVisible: false }); }; });
     return d;
   }));
-  for (let i = 0; i < 4; i++) { const on = shown().includes(i); garage.slots[i].g.visible = on; if (on) dress(i); }
+  for (let i = 0; i < 4; i++) { const on = i < n; garage.slots[i].g.visible = on; if (on) dress(i); }
   resize();
   tellGarage();
 }
@@ -115,6 +115,12 @@ function resize() {
   const wide = Math.max(n * gap, 9.5) / 2 / Math.tan(camera.fov * Math.PI / 360) / a; // far enough back that every turntable fits
   const far = Math.max(wide, 18);
   camera.position.set(0, far * 0.19, far); camera.lookAt(0, far * 0.055, 0); camera.updateProjectionMatrix(); // the same angles however far back
+  for (const s of slots) s.g.position.set(0, 0, 0);
+  if (guest) { // on your own screen: your car in front with its buttons, the others in a row behind, clear of its roof
+    const others = picks.map((_, i) => i).filter((i) => i !== guest.me), room = 2.2 * far * Math.tan(camera.fov * Math.PI / 360) * 2 * a * (a > 1.2 ? 0.41 : 0.33); // sideways: out past the colours
+    others.forEach((seat, i) => { slots[seat].g.position.set((i - (others.length === 1 ? 1 : (others.length - 1) / 2)) * room * (others.length === 2 ? 2 : 1), 0, -1.2 * far); });
+    return;
+  }
   list.forEach((seat, i) => { slots[seat].g.position.x = (i - (n - 1) / 2) * camera.position.length() * Math.tan(camera.fov * Math.PI / 360) * 2 * a / n; });
 }
 addEventListener('resize', resize);
@@ -548,4 +554,4 @@ if (guest) { document.body.classList.add('guest'); linkSays('off'); net.join(LAN
 leave();
 if (!guest && sessionStorage.lan) share(true);
 requestAnimationFrame(frame);
-window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, share, save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs
+window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, share, lobby: () => garage.slots.filter((s) => s.g.visible && s.node), save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs

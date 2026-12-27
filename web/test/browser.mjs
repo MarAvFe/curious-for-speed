@@ -236,7 +236,13 @@ if (part === 'lan' || part === 'rejoin') { // two screens: this tab hosts, a sec
   await send2('Page.navigate', { url });
   check('the second screen joins', await until('game.players === 2 && !!game.guests[0]?.link', 30000) && await until2('!!game.guest?.link && game.guest.me === 1'));
   if (part === 'lan') {
-  await press('#done'); await shot2('lan-phone-garage');
+  await press('#done');
+  check('and sees every car in the lobby', await until2('game.lobby().length === 2'));
+  if (shots) { await js(`game.setPlayers(4)`); await until2('game.lobby().length === 4'); await sleep(900); await shot2('lan-phone-garage-4');
+    await send2('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true }); await sleep(900); await shot2('lan-phone-upright-4');
+    await js('game.setPlayers(2)'); await until2('game.lobby().length === 2'); await sleep(900); await shot2('lan-phone-upright-2');
+    await send2('Emulation.setDeviceMetricsOverride', { width: 740, height: 360, deviceScaleFactor: 1, mobile: true }); await sleep(900); }
+  await shot2('lan-phone-garage');
   await js2('document.querySelectorAll(".paint")[4].click(); document.querySelector(".shape.right").click(); 0');
   check('its choices show on the first screen', await until('game.picks[1].livery === 4 && game.picks[1].shape === 2')); await shot('lan-garage');
   await js2('document.getElementById("go").click()'); await sleep(400);
