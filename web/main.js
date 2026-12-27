@@ -47,7 +47,7 @@ function dress(i) {
   s.node = car(p.shape, isOpen(p.shape) && !(i === 0 && fresh === p.shape) ? p.livery : null);
   s.g.add(s.node);
   const by = [...$('slots').children][i];
-  if (by) for (const [k, d] of [['.up', -1], ['.down', 1]]) { const l = LIVERIES[(p.livery + d + PAINTS) % PAINTS]; by.querySelector(k).style.background = `linear-gradient(135deg, ${l[0]} 62%, ${l[1]} 63%)`; }
+  if (by) [...by.querySelectorAll('.paint')].forEach((b, k) => b.setAttribute('aria-pressed', k === p.livery));
 }
 const CAPS = [['A', 'D', 'W', 'S'], ['←', '→', '↑', '↓'], ['J', 'L', 'I', 'K'], ['V', 'N', 'G', 'B']];
 function setPlayers(n) {
@@ -65,9 +65,12 @@ function setPlayers(n) {
     const d = document.createElement('div');
     d.className = 'slot';
     d.style.setProperty('--mine', c);
-    d.innerHTML = [['shape left', 'Previous car', 'M16 5v14L6 12z'], ['shape right', 'Next car', 'M8 5v14l10-7z'], ['up', 'Previous colour'], ['down', 'Next colour']].map(([k, name, path], j) =>
-      `<button type="button" class="${k}" tabindex="-1" aria-label="${name}, player ${i + 1}">${path ? `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>` : ''}<span class="key">${CAPS[i][j]}</span></button>`).join('');
-    [...d.children].forEach((b, j) => { b.onclick = () => { cycle(i, j < 2 ? (j ? 1 : -1) : 0, j < 2 ? 0 : j === 2 ? -1 : 1); $('go').focus({ focusVisible: false }); }; });
+    d.innerHTML = [['shape left', 'Previous car', 'M16 5v14L6 12z'], ['shape right', 'Next car', 'M8 5v14l10-7z']].map(([k, name, path], j) =>
+      `<button type="button" class="${k}" tabindex="-1" aria-label="${name}, player ${i + 1}"><svg viewBox="0 0 24 24"><path d="${path}"/></svg><span class="key">${CAPS[i][j]}</span></button>`).join('')
+      + `<div class="paints"><span class="key">${CAPS[i][2]}</span><span class="key">${CAPS[i][3]}</span>${LIVERIES.map(([a, b], k) => // always all six, always in this order: up and down move the mark
+        `<button type="button" class="paint" tabindex="-1" aria-label="Colour ${k + 1}, player ${i + 1}" style="background:linear-gradient(135deg, ${a} 66%, ${b} 67%)"></button>`).join('')}</div>`;
+    d.querySelectorAll('.shape').forEach((b, j) => { b.onclick = () => { cycle(i, j ? 1 : -1, 0); $('go').focus({ focusVisible: false }); }; });
+    d.querySelectorAll('.paint').forEach((b, k) => { b.onclick = () => { cycle(i, 0, k - picks[i].livery); $('go').focus({ focusVisible: false }); }; });
     return d;
   }));
   for (let i = 0; i < 4; i++) { garage.slots[i].g.visible = i < n; if (i < n) dress(i); }

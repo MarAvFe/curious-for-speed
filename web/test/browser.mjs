@@ -66,8 +66,8 @@ if (part === 'garage') {
   check('a locked car does not start', !await js('!!game.race'));
   await key('ArrowLeft'); await key('KeyS');
   check('arrows work too when alone, and S changes the colour', await js('game.picks[0].shape + "," + game.picks[0].livery') === '0,1');
-  await press('.slot .down');
-  check('so do the buttons on screen', await js('game.save.livery') === 2);
+  await press('.paint:nth-of-type(3)');
+  check('tapping a colour picks it, and only that one is marked', await js('game.save.livery') === 2 && await js('[...document.querySelectorAll(".paint")].map((b) => b.ariaPressed === "true" ? 1 : 0).join("")') === '001000');
   await press('#count button:nth-child(2)'); await sleep(200);
   check('two players open a second car', await js('game.save.won') === 2 && await js('document.querySelectorAll(".slot").length') === 2);
   await key('ArrowRight');
