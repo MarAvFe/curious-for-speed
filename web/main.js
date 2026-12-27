@@ -2,7 +2,8 @@
 import * as T from './vendor/three.module.js';
 import { Race } from './race.js';
 import { car, SHAPES, LIVERIES } from './cars.js';
-import { sky, towers, random, clamp, lerp } from './track.js';
+import { clamp, lerp } from './track.js';
+import { makeRoom } from './room.js';
 import { lights, model, part } from './kit.js';
 import * as padMap from './pad.js';
 import * as sound from './sound.js';
@@ -38,17 +39,16 @@ const seatOf = (control) => (guest ? guest.me : control), here = () => (guest ? 
 // ---------- drawing ----------
 const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // shortcut: fixed quality; lower it from measured frame time if a phone struggles
+async function load(n) {
+  const r = await fetch(`tracks/track_${n}.json`);
+  if (!r.ok) throw new Error(`track ${n}: ${r.status}`);
+  return r.json();
+}
 const garage = (() => {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, 0.5, 2000);
-  scene.add(sky({ sky: ['#2b2357', '#ff9a6b'], fog: '#8a5a86' }));
   lights(scene, '#ffe9d4');
-  const floor = new T.Mesh(new T.CircleGeometry(400, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#4a3a70' }));
-  floor.position.y = -0.4;
-  scene.add(floor);
-  const r = random(4), city = Array.from({ length: 44 }, (_, i) => ({ at: new T.Vector3((i - 21.5) * 13 + r() * 6, -1, -95 - r() * 70), size: [9 + r() * 6, 10 + r() ** 2 * 34, 10], colour: ['#474168', '#5c4c73', '#47536c', '#664866'][(r() * 4) | 0], turn: r() * 0.5 - 0.25 }));
-  scene.add(towers(city, { win: ['#ffd37a', '#ffe6a8', '#8ff0ff'] }));
   const slots = MINE.map((c) => { const g = model([part('#fffaf3', new T.CylinderGeometry(3, 3.1, 0.3, 48), { at: [0, -0.16, 0] }), part(c, new T.TorusGeometry(3.02, 0.09, 8, 60), { at: [0, -0.03, 0], rot: [90, 0, 0], glow: true })], 0.04); scene.add(g); return { g, node: null, shake: 0, pop: 0, reveal: 0 }; });
-  return { scene, camera, slots };
+  return { scene, camera, slots, room: makeRoom(scene, scene.children[0], load) };
 })();
 function dress(i) {
   const s = garage.slots[i], p = picks[i];
@@ -105,16 +105,21 @@ function cycle(i, shape, livery) {
   if (i === 0 && isOpen(p.shape)) { save.shape = p.shape; save.livery = p.livery; store(); }
 }
 
-// ---------- which track: four pictures. Any screen may choose; the host's choice counts ----------
-$('tracks').replaceChildren(...Array.from({ length: TRACKS }, (_, i) => {
-  const b = document.createElement('button');
-  b.type = 'button'; b.style.backgroundImage = `url(img/track_${i + 1}.jpg)`;
+// ---------- which track: the shape of its road. Any screen may choose; the host's choice counts ----------
+const ROADS = [ // drawn from tracks/*.json: the loop, the part that crosses above, the start line
+  ['M13.2 33.9L13.1 31.5L13.2 29.2L13.2 26.9L13.2 24.6L13.1 22.2L13.1 19.9L13.0 17.6L13.1 15.3L13.3 12.9L13.6 10.6L14.1 8.4L15.3 6.4L17.3 5.1L19.5 4.4L21.8 4.0L24.1 4.1L26.4 4.6L28.4 5.6L30.2 7.1L31.7 8.9L32.8 10.9L33.7 13.1L34.2 15.4L34.6 17.7L34.8 20.0L34.9 22.3L35.0 24.6L35.0 26.9L34.9 29.3L34.9 31.6L34.8 33.9L34.5 36.2L33.7 38.4L32.6 40.5L31.1 42.2L29.1 43.3L26.8 43.9L24.5 43.8L22.3 43.1L20.0 43.0L17.7 43.1L15.6 42.2L14.2 40.3L13.6 38.1L13.3 35.8z', '', 'M8.7 33.9L17.7 33.4'],
+  ['M36.9 33.1L37.0 30.7L37.1 28.2L37.2 25.8L37.1 23.3L36.9 20.9L36.5 18.4L36.0 16.1L35.2 13.7L34.2 11.5L32.9 9.4L31.3 7.6L29.4 6.0L27.3 4.7L24.9 4.1L22.5 4.0L20.1 4.4L17.8 5.4L15.9 7.0L14.4 8.9L13.3 11.0L12.7 13.4L13.1 15.8L13.8 18.2L14.3 20.6L14.0 23.0L13.0 25.3L11.9 27.4L11.0 29.7L11.0 32.1L11.7 34.5L12.8 36.7L14.2 38.7L15.8 40.6L17.7 42.1L19.9 43.2L22.2 43.9L24.7 43.9L27.0 43.1L29.3 42.2L31.7 41.6L34.0 41.0L35.8 39.4L36.5 37.1L36.8 34.6z', '', 'M32.4 32.6L41.4 33.3'],
+  ['M27.2 20.4L29.1 19.2L31.1 18.2L33.3 17.6L35.6 17.4L37.8 17.5L39.9 18.2L41.7 19.6L43.1 21.4L43.9 23.4L43.6 25.6L42.4 27.5L40.9 29.1L38.9 30.2L36.7 30.6L34.5 30.5L32.3 30.2L30.2 29.4L28.2 28.2L26.3 27.0L24.6 25.6L22.9 24.1L21.3 22.5L19.7 21.0L17.9 19.6L16.0 18.4L13.9 17.7L11.6 17.4L9.4 17.5L7.3 18.4L5.8 20.0L4.6 21.9L4.0 24.1L4.6 26.2L5.8 28.1L7.4 29.7L9.5 30.5L11.7 30.6L14.0 30.3L16.1 29.5L18.0 28.3L19.8 27.0L21.4 25.4L23.0 23.9L24.7 22.4L26.4 20.9z', 'M30.7 29.6L30.4 29.5L30.1 29.3L29.8 29.2L29.5 29.0L29.2 28.9L29.0 28.7L28.7 28.5L28.4 28.4L28.2 28.2L27.9 28.0L27.6 27.8L27.3 27.7L27.1 27.5L26.8 27.3L26.5 27.1L26.3 26.9L26.0 26.7L25.8 26.5L25.5 26.3L25.3 26.1L25.0 25.9L24.8 25.7L24.5 25.5L24.3 25.3L24.1 25.1L23.8 24.9L23.6 24.6L23.4 24.4L23.1 24.2L22.9 24.0L22.6 23.8L22.4 23.6L22.2 23.4L21.9 23.1L21.7 22.9L21.5 22.7L21.3 22.4L21.0 22.2L20.8 22.0L20.6 21.8L20.3 21.5L20.1 21.3L19.9 21.1L19.6 20.9L19.4 20.7L19.1 20.5L18.9 20.3L18.6 20.1L18.3 19.9L18.1 19.8L17.8 19.6L17.6 19.4L17.3 19.2L17.0 19.0L16.7 18.9L16.5 18.7L16.2 18.6L15.9 18.4', 'M24.9 16.5L29.8 24.1'],
+  ['M36.7 33.5L36.9 31.0L37.1 28.6L37.1 26.2L37.1 23.7L36.9 21.3L36.6 18.9L36.1 16.5L35.4 14.2L34.4 12.0L33.2 9.8L31.6 8.0L29.8 6.4L27.7 5.2L25.4 4.3L23.0 4.0L20.6 4.3L18.3 5.0L16.1 6.2L14.3 7.7L12.9 9.7L11.8 11.9L11.1 14.2L10.9 16.6L11.5 19.0L12.6 21.2L13.7 23.3L14.4 25.6L14.3 28.1L13.7 30.4L13.0 32.8L12.8 35.2L13.6 37.5L14.8 39.6L16.4 41.5L18.2 43.0L20.5 43.8L22.9 44.0L25.4 43.9L27.8 43.6L30.2 43.2L32.5 42.5L34.6 41.2L35.8 39.2L36.4 36.8L36.7 34.4z', '', 'M32.3 32.9L41.2 33.7']];
+$('tracks').replaceChildren(...ROADS.map(([loop, above, line], i) => {
+  const b = document.createElement('button'), road = (d) => `<path class="edge" d="${d}"/><path class="road" d="${d}"/>`;
+  b.type = 'button';
   b.setAttribute('aria-label', `Track ${i + 1}`);
-  b.innerHTML = `<span class="key">${i + 1}</span>`;
+  b.innerHTML = `<svg viewBox="0 0 48 48">${road(loop)}${above && road(above)}<path class="line" d="${line}"/></svg><span class="key">${i + 1}</span>`;
   b.onclick = () => { pickTrack(i + 1); $('go').focus({ focusVisible: false }); };
   return b;
 }));
-function showTrack(n) { track = n; [...$('tracks').children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n)); }
+function showTrack(n) { track = n; [...$('tracks').children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n)); garage.room.show(n); }
 function pickTrack(n) {
   if (race || busy) return;
   sound.play('blip', 0.8 + n * 0.1);
@@ -134,6 +139,7 @@ function resize() {
   const wide = Math.max(n * gap, 9.5) / 2 / Math.tan(camera.fov * Math.PI / 360) / a; // far enough back that every turntable fits
   const far = Math.max(wide, 18);
   camera.position.set(0, far * 0.19, far); camera.lookAt(0, far * 0.055, 0); camera.updateProjectionMatrix(); // the same angles however far back
+  garage.room.fit(camera, guest && n < picks.length ? -1.45 * far : -0.5 * far); // on a joined screen the others stand behind, still inside
   for (const s of slots) s.g.position.set(0, 0, 0);
   if (guest) { // on your own screen: your car in front with its buttons, the others in a row behind, clear of its roof
     const others = picks.map((_, i) => i).filter((i) => i !== guest.me), room = 2.2 * far * Math.tan(camera.fov * Math.PI / 360) * 2 * a * (a > 1.2 ? 0.41 : 0.33); // sideways: out past the colours
@@ -184,7 +190,7 @@ function frame(now) {
     s.node.scale.setScalar(1.12 + s.pop * 0.1);
     s.node.userData.axles.forEach((a) => { a.rotation.x = -t * 2; });
   });
-  renderer.render(garage.scene, garage.camera);
+  garage.room.draw(renderer, garage.camera, dt, t);
 }
 
 // ---------- on-track display, one per view ----------
@@ -264,9 +270,7 @@ async function start() {
   patience = performance.now() + 8000;
 }
 async function build({ track, picks, seed, speed }, mine, follower) {
-  const r = await fetch(`tracks/track_${track}.json`);
-  if (!r.ok) throw new Error(`track ${track}: ${r.status}`);
-  const data = await r.json();
+  const data = await load(track);
   race?.dispose();
   paused = false;
   burst.fill(0);
@@ -577,4 +581,4 @@ if (guest) { document.body.classList.add('guest'); linkSays('off'); net.join(LAN
 leave();
 if (!guest && sessionStorage.lan) share(true);
 requestAnimationFrame(frame);
-window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, get track() { return track; }, pickTrack, share, lobby: () => garage.slots.filter((s) => s.g.visible && s.node), save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs
+window.game = { get race() { return race; }, get players() { return players; }, get picks() { return picks; }, get guests() { return guests; }, get guest() { return guest; }, get host() { return host; }, get track() { return track; }, get outside() { return garage.room.shown; }, pickTrack, share, lobby: () => garage.slots.filter((s) => s.g.visible && s.node), save, pause, setPlayers, start: () => change(start), drawn: () => `${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles` }; // for test/browser.mjs

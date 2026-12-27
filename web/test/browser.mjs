@@ -75,7 +75,8 @@ if (part === 'garage') {
   await key('Digit3');
   check('3 picks the third track', await js('game.save.track') === 3);
   await press('#tracks button:nth-child(2)');
-  check('tapping a picture picks that track, and only it is marked', await js('game.save.track + [...document.querySelectorAll("#tracks button")].map((b) => b.ariaPressed === "true" ? 1 : 0).join("")') === '20100');
+  check('tapping a road picks that track, and only it is marked', await js('game.save.track + [...document.querySelectorAll("#tracks button")].map((b) => b.ariaPressed === "true" ? 1 : 0).join("")') === '20100');
+  check('and that place appears outside the window', await until('game.outside === 2'));
   await press('#count button:nth-child(2)'); await sleep(200);
   check('two players open a second car', await js('game.save.won') === 2 && await js('document.querySelectorAll(".slot").length') === 2);
   await key('ArrowRight');

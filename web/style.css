@@ -21,10 +21,13 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 #count button { height: 56px; padding: 0 14px; border-radius: 28px; background: #fffaf3aa; display: flex; align-items: center; gap: 3px; }
 #count button.on { background: #ffc94d; }
 #count i { width: 13px; height: 26px; background: radial-gradient(circle at 50% 6px, #2b2147 5.5px, #0000 6px), linear-gradient(#2b2147 0 0) 0 100% / 100% 13px no-repeat; border-radius: 0 0 4px 4px; }
-#tracks { position: fixed; z-index: 1; top: 14px; left: 320px; right: 84px; display: flex; justify-content: center; gap: 10px; pointer-events: none; } /* between the player buttons and the gear */
-#tracks button { pointer-events: auto; flex: 0 1 132px; min-width: 0; aspect-ratio: 8 / 5; border-radius: 12px; border: 4px solid #fffaf3; background: #4a3a70 center / cover; opacity: .72; position: relative; padding: 0; }
-#tracks button[aria-pressed=true] { opacity: 1; border-color: #ffc94d; box-shadow: 0 0 0 4px #ffc94d; }
-#tracks .key { position: absolute; left: 4px; bottom: 4px; min-width: 20px; background: #fffaf3; border-radius: 6px; font-size: 13px; font-weight: 700; }
+#tracks { position: fixed; z-index: 1; top: 10px; left: 320px; right: 84px; display: flex; justify-content: center; gap: 14px; pointer-events: none; } /* between the player buttons and the gear */
+#tracks button { pointer-events: auto; flex: 0 1 84px; min-width: 0; aspect-ratio: 1; background: none; position: relative; padding: 0; }
+#tracks svg { display: block; width: 100%; height: 100%; overflow: visible; transition: scale .2s; }
+#tracks path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#tracks .edge { stroke: #2b2147; stroke-width: 10; } #tracks .road { stroke: #fffaf3; stroke-width: 5.5; } #tracks .line { stroke: #2b2147; stroke-width: 2.2; stroke-linecap: butt; }
+#tracks button[aria-pressed=true] .road { stroke: #ffc94d; } #tracks button[aria-pressed=true] svg { scale: 1.14; }
+#tracks .key { position: absolute; left: 50%; translate: -50%; bottom: -16px; min-width: 20px; background: #fffaf3; border-radius: 6px; font-size: 13px; font-weight: 700; }
 @media (pointer: coarse) { #tracks .key { display: none; } }
 @media (orientation: portrait) { #tracks { top: 88px; left: 16px; right: 16px; } }
 #slots { position: fixed; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; pointer-events: none; }

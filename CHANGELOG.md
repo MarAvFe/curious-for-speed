@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- **Web version:** plays in the browser at [marcelloavila.com/curious-for-speed](https://marcelloavila.com/curious-for-speed/) with nothing to install. All four tracks, picked by their picture (Red Canyon with a rock arch and hot-air balloons, Neon Downtown with light rings and flying cars, Frost Pass with falling snow, cable cars and a frozen lake), eight redrawn cars in six colours, 1–4 players on one screen, controllers, touch, or each player on their own phone (grown-up menu → several screens → scan the code).
+- **Web version:** plays in the browser at [marcelloavila.com/curious-for-speed](https://marcelloavila.com/curious-for-speed/) with nothing to install. All four tracks, picked by the shape of their road and seen through the garage's big window (Red Canyon with a rock arch and hot-air balloons, Neon Downtown with light rings and flying cars, Frost Pass with falling snow, cable cars and a frozen lake), eight redrawn cars in six colours, 1–4 players on one screen, controllers, touch, or each player on their own phone (grown-up menu → several screens → scan the code).
 
 ## [0.2.1] - 2026-12-05
 

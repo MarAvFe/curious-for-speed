@@ -39,7 +39,7 @@ Every car, building, mountain and sound effect is made by code in this repositor
 ## Play
 Open **[marcelloavila.com/curious-for-speed](https://marcelloavila.com/curious-for-speed/)**.
 
-Pick a track by its picture (or press 1–4), pick your car and colour, and press play.
+Pick a track by the shape of its road (or press 1–4) and it appears outside the garage window, pick your car and colour, and press play.
 
 | | Player 1 | Player 2 | Player 3 | Player 4 |
 |---|---|---|---|---|

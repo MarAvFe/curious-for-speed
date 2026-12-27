@@ -17,7 +17,6 @@
 | What | Origin | Licence |
 |---|---|---|
 | Code, cars, scenery (`web/*.js`) | written for this project; models are code | MIT |
-| Track pictures (`web/img`) | screenshots of this game | MIT |
 | `web/tracks`, sound effects in `web/audio` | copies of the ones above (sounds as mp3) | MIT |
 | Music in `web/audio` (`music_*.mp3`) | the songs by Nihilore above, converted to mp3 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | three.js 0.188.0 (`web/vendor`) | [threejs.org](https://threejs.org), unmodified except one import path in BufferGeometryUtils | MIT (`web/vendor/three-LICENSE.txt`) |
